@@ -1,0 +1,203 @@
+---
+
+description: "Implementation tasks for Flashcard Frenzy Practice Rounds"
+---
+
+# Tasks: Flashcard Frenzy Practice Rounds
+
+**Input**: Design documents from `specs/002-flashcard-frenzy-rounds/`
+
+**Prerequisites**: `plan.md`, `spec.md`, `research.md`, `data-model.md`, `contracts/`, and
+`quickstart.md`.
+
+**Scope**: Spec 002 owns the practice round, session result, and persisted history it produces.
+Spec 003 owns the full Report UI; this feature only supplies its repository-readable history and
+the Coordinator pause/resume boundary.
+
+## Phase 1: Setup
+
+**Purpose**: Establish package/app locations and framework capabilities without implementing
+gameplay.
+
+- [ ] T001 Inspect the existing Xcode app target, JLPTCore package products, iOS 27.0 deployment target, and current DeckSelection Coordinator wiring in `JlptFlashCards.xcodeproj` and `JLPTCore/Package.swift`; document any target-membership changes needed for Spec 002 without editing the project file directly.
+- [ ] T002 [P] Create the planned source/test directories under `JLPTCore/Sources/JLPTDomain/`, `JLPTCore/Sources/JLPTData/`, `JLPTCore/Tests/JLPTDomainTests/`, `JLPTCore/Tests/JLPTDataTests/`, `UI/Views/PracticePreparationView/`, `UI/Views/PracticeView/`, `UI/Views/PracticeResultView/`, and `App/` if they do not exist.
+- [ ] T003 [P] Add Speech, AVFAudio, and SwiftData capability/usage-description setup in `JlptFlashCards.xcodeproj` and the app target’s generated Info.plist settings, including Japanese speech and microphone permission messages, without logging audio or transcript data.
+
+---
+
+## Phase 2: Foundational
+
+**Purpose**: Implement the pure domain contracts and shared configuration that all user stories
+depend on.
+
+**⚠️ CRITICAL**: Complete this phase before story implementation.
+
+- [ ] T004 Define the practice domain value types and enums in `JLPTCore/Sources/JLPTDomain/Models/PracticeModels.swift`, including the `PracticeConfiguration` fields and constraints from `data-model.md` (`PracticeConfiguration.tierTargets`, `PracticeConfiguration.cardResponseTimeout`, `PracticeConfiguration.roundDuration`, `PracticeConfiguration.transcriptGracePeriod`, and `PracticeConfiguration.feedbackDuration`).
+- [ ] T005 [P] Define prepared-round, tier-progress, card-attempt, word-outcome, and session-result types in `JLPTCore/Sources/JLPTDomain/Models/PracticeModels.swift`, citing `data-model.md` fields `PreparedRound.actualTarget`, `RoundState.progressSettledCount`, `CardAttempt.kind`, `CardAttempt.missReason`, `WordOutcome`, and `SessionResult.outcome`.
+- [ ] T006 [P] Define narrow practice-history and deck-progression repository contracts in `JLPTCore/Sources/JLPTDomain/Protocols/PracticeRepositoryProtocols.swift` using `AnyPublisher<Output, RepositoryError>` for history, scored-attempt recording, idempotent finalization, correction, and per-deck progress reads.
+- [ ] T007 Implement a controllable monotonic `PracticeClock` abstraction and deterministic word-selector/answer-matcher contracts in `JLPTCore/Sources/JLPTDomain/Protocols/PracticeRoundProtocols.swift`; keep all types independent of SwiftUI, Speech, AVFAudio, SwiftData, and DTOs.
+- [ ] T008 [P] Add SwiftData persistence models for session, attempt, correction, and deck progression in `JLPTCore/Sources/JLPTData/LocalStore/PracticePersistenceModels.swift`, citing `data-model.md` fields `PracticeSessionRecord.finalizationStatus`, `PracticeAttemptRecord.kind`, `PracticeAttemptRecord.missReason`, `RecognitionCorrectionRecord.correctionVersion`, and `DeckPracticeProgressRecord.lastSuccessfulFinalizationID`.
+- [ ] T009 Implement the JLPTData practice-history repository and serialized/idempotent write boundary in `JLPTCore/Sources/JLPTData/Repositories/Local/PracticeRepositories.swift`; map persistence failures to `RepositoryError.persistence`, cancellation to `.cancelled`, preserve causes for diagnostics, and never store audio, transcripts, or recognized strings.
+- [ ] T010 [P] Add foundational repository contract tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRepositoryContractTests.swift` for scored first/retry events, unattempted selected IDs, cancellation, and retryable persistence failures.
+- [ ] T011 [P] Add SwiftData round-trip tests in `JLPTCore/Tests/JLPTDataTests/PracticeRepositoryTests.swift` for source deck/word IDs, attempt kind/result/miss reason, correction version, finalization version, active duration, Max Combo, and per-deck progression.
+
+**Checkpoint**: Domain types, repository contracts, and persistence infrastructure are testable
+without any screen or live speech service.
+
+---
+
+## Phase 3: User Story 1 — Prepare a practice round (Priority: P1) 🎯 MVP
+
+**Goal**: Prepare a deterministic round from a ready saved deck, using the selected deck’s
+current tier and history, while leaving the first card visible but inactive until Start.
+
+**Independent Test**: Given a ready saved deck, prepare a round and verify loading, selected
+distinct words, actual target, per-deck tier, tunable configuration, and idle first-card state.
+
+### Tests for User Story 1
+
+- [ ] T012 [P] [US1] Add preparation tests in `JLPTCore/Tests/JLPTDomainTests/PrepareRoundUseCaseTests.swift` for ready-deck-only input, loading completion, current N1/N3 tier independence, target configuration, history-weighted selection, and short-deck selection of every available source ID once.
+- [ ] T013 [P] [US1] Add the prepared-card idle-state test in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift`: the first English prompt is visible, microphone is inactive, and both round/card clocks remain idle until Start.
+
+### Implementation for User Story 1
+
+- [ ] T014 [US1] Implement deterministic history-aware selection in `JLPTCore/Sources/JLPTDomain/UseCases/PrepareRoundUseCase.swift`, citing `data-model.md` fields `PreparedRound.selectedWords`, `PreparedRound.configuredTarget`, `PreparedRound.actualTarget`, and `PreparedRound.historySnapshot`; never duplicate a source ID in the initial pass.
+- [ ] T015 [US1] Implement per-deck tier progression reads and tunable target lookup in `JLPTCore/Sources/JLPTDomain/UseCases/PrepareRoundUseCase.swift`, citing `data-model.md` fields `PracticeTierProgress.deck`, `PracticeTierProgress.currentTier`, and `PracticeConfiguration.tierTargets`.
+- [ ] T016 [US1] Implement the preparation ViewModel in `UI/Views/PracticePreparationView/PracticePreparationViewModel.swift` with `@Published private(set) ViewState<PracticePresentation>`, main-actor state updates, cancellation ownership, and a single Start request published only after preparation succeeds.
+- [ ] T017 [US1] Implement the preparation screen in `UI/Views/PracticePreparationView/PracticePreparationView.swift` to show loading, selected deck/tier, the first English prompt, inactive microphone Start control, and user-safe unavailable/error messages without choosing routes.
+- [ ] T018 [US1] Extend `UI/Navigation/Route.swift` and `UI/Navigation/Coordinator.swift` to route Ready-deck selection to preparation, retain Refresh as a separate action, own navigation subscriptions explicitly, and publish the practice route from ViewModel requests.
+- [ ] T019 [US1] Wire preparation dependencies in `App/JlptFlashCardsApp.swift` using the existing saved-deck repositories plus injected history, progression, clock, selector, and matcher collaborators; keep ViewModels independent of JLPTData and SwiftData.
+
+**Checkpoint**: A Ready deck opens a prepared first card with no active timing or microphone,
+and preparation is independently testable.
+
+---
+
+## Phase 4: User Story 2 — Play a hands-free round (Priority: P1)
+
+**Goal**: Run the hands-free prompt/answer loop with healthy silence timeouts, pronunciation
+feedback, ordered one-time retries, corrections, interruptions, and deadline-safe transcription.
+
+**Independent Test**: Use simulated speech, clock, playback, and interruption events to verify
+correct answers, first/retry misses, progress, combo, stale callbacks, and both deadline paths.
+
+### Tests for User Story 2
+
+- [ ] T020 [P] [US2] Add first-answer/retry engine tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` for yellow first miss, one pronunciation request, ordered retry, red second miss, one pronunciation request, no third attempt, progress, combo, Max Combo, and kana-only nil-reading display/speech data.
+- [ ] T021 [P] [US2] Add the 12-word scoring tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift`: 11 first successes plus successful retry yields 12/12, 12 right answers, and pass; failed retry yields 12/12, 11 right answers, needs-practice outcome, and no tier advance.
+- [ ] T022 [P] [US2] Add clock/interruption tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` for healthy silence timeout, interruption at 40 seconds round/3 seconds card, preservation of attempt/combo/progress/retry queue, and resume from exactly 40/3.
+- [ ] T023 [P] [US2] Add late-transcript tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift`: on the last word speech finishes at 119.8s, the correct final transcript arrives at 120.4s, the learner passes, Elapsed Time is 2:00, and a duplicate callback has no effect; cover the same timeline with two-second grace expiry and healthy no-final-result handling.
+- [ ] T024 [P] [US2] Add duplicate/stale callback tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` using generation/token IDs to prove a repeated final transcript settles once and a callback from the prior card cannot score the next card.
+
+### Implementation for User Story 2
+
+- [ ] T025 [US2] Implement the pure round engine in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `RoundState.currentCardToken`, `RoundState.retryQueue`, `RoundState.roundRemaining`, `RoundState.cardRemaining`, and `RoundState.recognitionGeneration`.
+- [ ] T026 [US2] Implement Start/listening/card-timeout transitions in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `CardAttempt.kind`, `CardAttempt.result`, `CardAttempt.missReason`, and `WordOutcome.firstMissPendingRetry`; healthy silence creates a scored timeout, while service interruption creates no miss.
+- [ ] T027 [US2] Implement the deadline/late-transcript policy in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`: accept speech finished before both deadlines, reserve its token for two seconds from speech finish, freeze elapsed time at 120 seconds, close to new answers, allow one settlement during grace, and finalize on transcript or grace expiry with duplicate/stale callbacks ignored.
+- [ ] T028 [US2] Implement answer matching and correction transitions in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `RecognitionCorrectionRecord.correctionVersion`, `SessionResult.numberOfRightAnswers`, and `RoundState.currentCombo`; apply “I said this” once and consistently update outcome, pending retry, combo, progress, and result.
+- [ ] T029 [US2] Implement injectable speech capture in `App/Speech/JapaneseSpeechRecognizer.swift` using `SFSpeechRecognizer` with `ja-JP`, readiness/availability states, speech-finished timestamps, final transcript events, interruption events, and no audio/transcript logging.
+- [ ] T030 [US2] Implement injectable Japanese playback and audio-session ownership in `App/Speech/JapaneseSpeechPlayback.swift` and `App/Speech/PracticeAudioSession.swift`; suspend recognition during pronunciation, request one playback per miss, and release capture/playback on feedback completion, interruption, stop, Report pause, or teardown.
+- [ ] T031 [US2] Implement the v1 unavailable-on-device state in `UI/Extensions/UserFacingError.swift` and the practice ViewModel: explain unavailability and offer Retry or Exit without scoring or converting it to healthy silence.
+- [ ] T032 [US2] Implement `UI/Views/PracticeView/PracticeViewModel.swift` to bridge engine state/events, own timers/subscriptions/audio lifecycle, publish `ViewState<PracticePresentation>` on the main actor, and keep Report pause/resume on the same card and remaining times.
+- [ ] T033 [US2] Implement `UI/Views/PracticeView/PracticeView.swift` with top settled-progress/active-time indicators, central English/green/yellow/red card states, reading/meaning feedback, listening dots, microphone state, Stop, and Report actions; views forward interactions only.
+- [ ] T034 [US2] Add practice navigation routes and Coordinator pause/resume handling in `UI/Navigation/Coordinator.swift` and `UI/Navigation/Route.swift`, including explicit subscriptions for opening/closing the Report placeholder while leaving full Report UI to Spec 003.
+- [ ] T035 [US2] Wire speech, playback, audio, engine, and practice repositories in `App/JlptFlashCardsApp.swift`; ensure concrete dependencies are composed once and injected into preparation/practice/result ViewModels.
+
+**Checkpoint**: Simulated rounds cover the full hands-free loop, pause-safe timers, deadline
+grace, interruption/no-miss behavior, correction, and resource cleanup.
+
+---
+
+## Phase 5: User Story 3 — Finish, stop, and preserve progress (Priority: P1)
+
+**Goal**: Produce the session result, persist history and Max Combo, advance only the selected
+deck’s tier on pass, and preserve incomplete/unattempted words accurately.
+
+**Independent Test**: Stop, complete, pass, fail, and deadline-end sessions, then reload the
+repository and verify result metrics, attempts, unattempted words, progression, and idempotency.
+
+### Tests for User Story 3
+
+- [ ] T036 [P] [US3] Add the early-stop persistence test in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` and `JLPTCore/Tests/JLPTDataTests/PracticeRepositoryTests.swift`: select 12 source IDs, answer three correctly, stop before word four, and persist 12 selected, 3 settled, 3 right answers, 3 scored attempts, and 9 unattempted words with no miss reasons; verify the nine affect neither studied-word nor difficulty statistics.
+- [ ] T037 [P] [US3] Add session-result tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` for perfect, passed-but-not-perfect, completed-not-passed, timed-out, and stopped-early outcomes, including active duration and Max Combo.
+- [ ] T038 [P] [US3] Add finalization retry/idempotency tests in `JLPTCore/Tests/JLPTDataTests/PracticeRepositoryTests.swift`: a failed save does not advance tier, retrying with the same session/finalization IDs persists once, and repeated finalization does not duplicate attempts or progression.
+- [ ] T039 [P] [US3] Add per-deck progression tests in `JLPTCore/Tests/JLPTDomainTests/PracticeProgressionTests.swift` for N1/N3 independence, Tier 13 cap, Tier 3 target 14→15 isolation, successful retry pass, and second-miss no-advance behavior.
+
+### Implementation for User Story 3
+
+- [ ] T040 [US3] Implement result aggregation and idempotent finalization in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `SessionResult.totalCards`, `SessionResult.numberOfRightAnswers`, `SessionResult.settledCards`, `SessionResult.elapsedActiveDuration`, and `SessionResult.maxCombo`; freeze deadline results at 2:00.
+- [ ] T041 [US3] Implement selected-ID minus scored-attempt-ID derivation in `JLPTCore/Sources/JLPTDomain/Models/PracticeModels.swift` or the history use case, citing `data-model.md` `WordOutcome.unattempted` and `PreparedRound.selectedWords`; keep pending first misses distinct from unattempted words and reserve miss reasons for scored misses.
+- [ ] T042 [US3] Implement session finalization, correction persistence, and per-deck progression update in `JLPTCore/Sources/JLPTData/Repositories/Local/PracticeRepositories.swift`, citing `data-model.md` fields `PracticeSessionRecord.selectedSourceIDs`, `PracticeSessionRecord.finalizationStatus`, `PracticeSessionRecord.resultOutcome`, and `DeckPracticeProgressRecord.currentTier`; use one serialized transaction or equivalent and do not advance tier when saving fails.
+- [ ] T043 [US3] Implement `UI/Views/PracticeResultView/PracticeResultViewModel.swift` to render persisted result state and user-safe save errors, exposing only Close navigation and retaining Max Combo/history data for Spec 003.
+- [ ] T044 [US3] Implement `UI/Views/PracticeResultView/PracticeResultView.swift` with the exact “Total cards”, “Number of right answers”, and “Elapsed Time” labels, clock icon, active m:ss formatting, Max Combo if included by the design, and sole Close action; omit mascot, XP, and share/download controls.
+- [ ] T045 [US3] Complete Coordinator result routing and Close behavior in `UI/Navigation/Coordinator.swift`, ensuring session finalization completes before result dismissal and that full Report UI remains outside Spec 002.
+
+**Checkpoint**: Spec 002 owns a durable, reloadable session result and history, while Spec 003
+can consume the records without requiring its Report UI to exist.
+
+---
+
+## Phase 6: Polish and Cross-Cutting Verification
+
+- [ ] T046 [P] Add app unit tests in `JlptFlashCardsTests/PracticePresentationTests.swift` for user-facing cancellation, persistence failure, unavailable recognition Retry/Exit, result formatting, and nil-reading presentation.
+- [ ] T047 [P] Add UI tests in `JlptFlashCardsUITests/PracticeFlowUITests.swift` for Ready deck → preparation → first prompt → microphone Start → practice → result → sole Close, while verifying Refresh remains separate and Report pause/resume is Coordinator-owned.
+- [ ] T048 [P] Audit `JlptFlashCards/Speech/`, `JLPTCore/Sources/`, and practice ViewModels for microphone/transcript logging, explicit cancellation ownership, stale subscriptions, and resource release on every terminal path.
+- [ ] T049 Run the affected Xcode build/tests, JLPTCore package tests, UI tests, and configured lint checks; record any unavailable physical-device or on-device-recognition verification in the implementation handoff.
+- [ ] T050 Run the physical-iPhone checks documented in `specs/002-flashcard-frenzy-rounds/quickstart.md` with familiar N1 words, measuring false misses and speech-finish-to-green-feedback delay without recording or logging speech data.
+
+---
+
+## Dependencies & Execution Order
+
+### Phase dependencies
+
+- Setup (Phase 1) has no feature dependencies.
+- Foundational (Phase 2) depends on Setup and blocks all story work.
+- US1 depends on Foundational and establishes prepared-round input.
+- US2 depends on Foundational and the prepared-round contracts from US1.
+- US3 depends on the engine and persistence behavior from US2, then owns result/history delivery.
+- Polish depends on all required story phases.
+
+### User story dependencies
+
+- **US1 (P1)** → **US2 (P1)** → **US3 (P1)** is the recommended order.
+- Preparation can be tested independently after Foundational; US2 cannot start a real flow until
+  it can consume `PreparedRound`.
+- US3 can develop repository tests in parallel with US2 once the foundational persistence models
+  exist, but result integration depends on the engine finalization contract.
+
+### Parallel opportunities
+
+- T002, T003, T004, T005, T006, T007, and T008 can be split by file after target setup.
+- T010 and T011 can run in parallel.
+- Within US1, T012/T013 and then T016/T017 can be parallelized where files do not overlap.
+- Within US2, T020–T024 are independent test cases; T029/T030 can proceed in parallel with pure
+  engine work after their protocols exist.
+- Within US3, T036–T039 are independent test groups; T043/T044 can proceed once result shape is
+  stable.
+- T046–T048 are independent polish audits.
+
+## Implementation Strategy
+
+### MVP first
+
+1. Complete Setup and Foundational.
+2. Complete US1: prepare a ready deck and show an idle first card.
+3. Validate US1 independently.
+4. Complete US2’s domain engine and simulated tests before live speech adapters.
+5. Complete US3 result persistence and validate the durable session result.
+
+### Incremental delivery
+
+1. Add deterministic preparation and selection.
+2. Add simulated hands-free engine and scoring.
+3. Add live Japanese speech/playback adapters and lifecycle handling.
+4. Add SwiftData finalization, corrections, and tier progression.
+5. Add result UI, Coordinator integration, and physical-device validation.
+
+## Traceability notes
+
+- FR-001–FR-009: T012–T019.
+- FR-010–FR-017: T020–T035, including deadline/grace tests T023–T024.
+- FR-018–FR-026: T036–T045, including unattempted derivation T036/T041 and idempotent save T038/T042.
+- The full Report UI and end-to-end Report integration remain Spec 003 responsibilities.

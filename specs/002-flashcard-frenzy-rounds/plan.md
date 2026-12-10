@@ -1,0 +1,110 @@
+# Implementation Plan: Flashcard Frenzy Practice Rounds
+
+**Branch**: `002-flashcard-frenzy-rounds` | **Date**: 2026-12-10 | **Spec**: [spec.md](spec.md)
+
+## Summary
+
+Implement a two-minute, hands-free practice round from a ready Spec 001 deck. Domain owns a
+deterministic round engine, selection, matching, timing, scoring, and per-deck tier progression.
+JLPTData owns SwiftData session history and progression repositories. The app owns the Combine
+Coordinator routes, ViewModels, Swift Speech/AVFAudio adapters, and result presentation.
+
+The progress bar is `settled distinct words / actual selected target`. Prompt presentations,
+settled words, and right answers remain separate metrics. A first miss queues one ordered retry
+without advancing progress; resolving that retry advances progress exactly once.
+
+## Design references
+
+The screenshots are interaction-state references only; prompts come from the selected saved
+deck and the result screen follows the approved Spec 002 scope.
+
+- [Design01.PNG](design/Design01.PNG) — Prepared: show the first English prompt after loading.
+  The microphone is the single Start action; recording and both clocks remain idle while the
+  learner studies the card.
+- [Design02.PNG](design/Design02.PNG) — Listening: after permission and recognition readiness,
+  the microphone tap starts the round and first response window, then shows listening dots.
+  Subsequent cards listen automatically. “Catch” is illustrative.
+- [Design03.PNG](design/Design03.PNG) — Correct answer: briefly show the accepted Japanese
+  answer on green, then advance automatically.
+- [Design04.PNG](design/Design04.PNG) — First attempt: show the English “hairstyle” prompt and
+  listen for Japanese.
+- [Design05.PNG](design/Design05.PNG) — First miss or healthy timeout: yellow feedback reveals
+  written form, available furigana, and English meaning; pronounce once and queue one ordered
+  retry after initial attempts.
+- [Design06.PNG](design/Design06.PNG) — Retry: show “hairstyle” in English again and listen for
+  the second attempt.
+- [Design07.PNG](design/Design07.PNG) — Second miss or healthy timeout: red feedback reveals the
+  answer, pronounces once, settles needs-practice, and exhausts the two attempts.
+- [Design08.PNG](design/Design08.PNG) — Session result: show “Total cards” for actual distinct
+  selection, “Number of right answers” for distinct correct words including recoveries, and
+  “Elapsed Time” with clock icon for active time. Use only “Close”; omit mascot, XP, and
+  share/download controls. Retain Max Combo.
+
+For `reading == nil` (for example a kana-only word), display and pronounce the written form
+once. Recognition must be stopped or suspended during pronunciation so it cannot hear itself.
+
+## Technical Context
+
+**Language/Version**: Swift 5.9; SwiftUI and Combine; iOS 27.0.
+
+**Dependencies**: Local `JLPTCore` package (`JLPTDomain`, `JLPTData`), Speech, AVFAudio,
+SwiftData, Foundation; no third-party dependencies.
+
+**Storage**: Spec 001 JSON deck files remain vocabulary source. SwiftData stores sessions,
+attempts, corrections, and per-deck progression.
+
+**Testing**: Swift Testing/XCTest package tests, app unit tests, and XCUITest with injected
+clock, selectors, speech events, playback, repositories, and persistence.
+
+**Target**: One iPhone app target, existing iOS 27.0 deployment target.
+
+**Constraints**: Offline deck input; microphone/transcripts never logged; healthy silence is a
+timeout, recognizer failure is not; timers and audio resources have explicit lifetimes.
+
+## Constitution Check
+
+*GATE: PASS before and after design.*
+
+- Domain remains independent of SwiftUI, SwiftData, Speech, AVFAudio, DTOs, and implementations.
+- Combine Coordinator owns route decisions and explicit subscription lifetimes.
+- Practice ViewModel exposes `@Published private(set) ViewState<PracticePresentation>` on the
+  main actor; user-facing mappings stay in app extensions.
+- Async repository/use-case contracts use `AnyPublisher<Output, RepositoryError>`; SwiftData
+  implementations remain in JLPTData and dependencies are composed in App.
+- Timers, subscriptions, capture, and playback stop on stop, Report pause, completion,
+  cancellation, or teardown; no sensitive logs.
+- Verification includes build, affected tests, and configured lint checks.
+
+## Project Structure
+
+```text
+specs/002-flashcard-frenzy-rounds/
+├── plan.md
+├── research.md
+├── data-model.md
+├── quickstart.md
+└── contracts/
+    ├── round-engine.md
+    └── persistence.md
+
+App/                                      # composition root
+UI/Navigation/Coordinator.swift           # prepare/practice/result/report routes
+UI/Views/PracticePreparationView/
+UI/Views/PracticeView/
+UI/Views/PracticeResultView/
+JLPTCore/Sources/JLPTDomain/              # models, contracts, use cases, engine
+JLPTCore/Sources/JLPTData/LocalStore/     # SwiftData models
+JLPTCore/Sources/JLPTData/Repositories/Local/
+JLPTCore/Tests/JLPTDomainTests/
+JLPTCore/Tests/JLPTDataTests/
+JlptFlashCardsTests/
+JlptFlashCardsUITests/
+```
+
+The full result and history are owned by Spec 002. Spec 003 consumes the persisted records and
+owns the Report UI; its end-to-end Report check is not duplicated here.
+
+## Complexity Tracking
+
+No constitution violations. Speech/audio adapters are separated from the pure engine to meet
+testability, privacy, and lifecycle requirements.

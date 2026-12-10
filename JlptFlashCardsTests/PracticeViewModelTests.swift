@@ -1,0 +1,1 @@
+// Regression coverage for the ViewModel flow is exercised by the practice UI test and the JLPTDomain engine test.

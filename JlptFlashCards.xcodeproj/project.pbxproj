@@ -1,0 +1,624 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 110;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		1CF495C230CA828C0049C1FE /* JLPTData in Frameworks */ = {isa = PBXBuildFile; productRef = 1CF495C130CA828C0049C1FE /* JLPTData */; };
+		1CF495C430CA828C0049C1FE /* JLPTDomain in Frameworks */ = {isa = PBXBuildFile; productRef = 1CF495C330CA828C0049C1FE /* JLPTDomain */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		1CF494BA30CA3D7C0049C1FE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1CF494A430CA3D7A0049C1FE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1CF494AB30CA3D7A0049C1FE;
+			remoteInfo = JlptFlashCards;
+		};
+		1CF494C430CA3D7C0049C1FE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1CF494A430CA3D7A0049C1FE /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1CF494AB30CA3D7A0049C1FE;
+			remoteInfo = JlptFlashCards;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1CF494AC30CA3D7A0049C1FE /* JlptFlashCards.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JlptFlashCards.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1CF494B930CA3D7C0049C1FE /* JlptFlashCardsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = JlptFlashCardsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1CF494C330CA3D7C0049C1FE /* JlptFlashCardsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = JlptFlashCardsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1CF495D530CA959E0049C1FE /* PracticeFlowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeFlowView.swift; sourceTree = "<group>"; };
+		1CF495D730CA95B10049C1FE /* JapaneseSpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseSpeechRecognizer.swift; sourceTree = "<group>"; };
+		1CF495D830CA95B10049C1FE /* JapaneseSpeechPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseSpeechPlayback.swift; sourceTree = "<group>"; };
+		1CF495DC30CA96100049C1FE /* JapaneseSpeechRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseSpeechRecognizer.swift; sourceTree = "<group>"; };
+		1CF495DD30CA96100049C1FE /* JapaneseSpeechPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseSpeechPlayback.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1CF494AE30CA3D7A0049C1FE /* JlptFlashCards */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = JlptFlashCards;
+			sourceTree = "<group>";
+		};
+		1CF494BC30CA3D7C0049C1FE /* JlptFlashCardsTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = JlptFlashCardsTests;
+			sourceTree = "<group>";
+		};
+		1CF494C630CA3D7C0049C1FE /* JlptFlashCardsUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = JlptFlashCardsUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1CF494A930CA3D7A0049C1FE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+				1CF495C430CA828C0049C1FE /* JLPTDomain in Frameworks */,
+				1CF495C230CA828C0049C1FE /* JLPTData in Frameworks */,
+			);
+		};
+		1CF494B630CA3D7C0049C1FE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+		1CF494C030CA3D7C0049C1FE /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1CF494A330CA3D7A0049C1FE = {
+			isa = PBXGroup;
+			children = (
+				1CF494AE30CA3D7A0049C1FE /* JlptFlashCards */,
+				1CF494BC30CA3D7C0049C1FE /* JlptFlashCardsTests */,
+				1CF494C630CA3D7C0049C1FE /* JlptFlashCardsUITests */,
+				1CF494AD30CA3D7A0049C1FE /* Products */,
+				1CF495D430CA959D0049C1FE /* App */,
+				1CF495D930CA96100049C1FE /* Speech */,
+			);
+			sourceTree = "<group>";
+		};
+		1CF494AD30CA3D7A0049C1FE /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1CF494AC30CA3D7A0049C1FE /* JlptFlashCards.app */,
+				1CF494B930CA3D7C0049C1FE /* JlptFlashCardsTests.xctest */,
+				1CF494C330CA3D7C0049C1FE /* JlptFlashCardsUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1CF495D430CA959D0049C1FE /* App */ = {
+			isa = PBXGroup;
+			children = (
+				1CF495D530CA959E0049C1FE /* PracticeFlowView.swift */,
+				1CF495D630CA95A00049C1FE /* Speech */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		1CF495D630CA95A00049C1FE /* Speech */ = {
+			isa = PBXGroup;
+			children = (
+				1CF495D730CA95B10049C1FE /* JapaneseSpeechRecognizer.swift */,
+				1CF495D830CA95B10049C1FE /* JapaneseSpeechPlayback.swift */,
+			);
+			path = Speech;
+			sourceTree = "<group>";
+		};
+		1CF495D930CA96100049C1FE /* Speech */ = {
+			isa = PBXGroup;
+			children = (
+				1CF495DC30CA96100049C1FE /* JapaneseSpeechRecognizer.swift */,
+				1CF495DD30CA96100049C1FE /* JapaneseSpeechPlayback.swift */,
+			);
+			path = Speech;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1CF494AB30CA3D7A0049C1FE /* JlptFlashCards */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1CF494CB30CA3D7C0049C1FE /* Build configuration list for PBXNativeTarget "JlptFlashCards" */;
+			buildPhases = (
+				1CF494A830CA3D7A0049C1FE /* Sources */,
+				1CF494A930CA3D7A0049C1FE /* Frameworks */,
+				1CF494AA30CA3D7A0049C1FE /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				1CF494AE30CA3D7A0049C1FE /* JlptFlashCards */,
+			);
+			name = JlptFlashCards;
+			packageProductDependencies = (
+				1CF495C130CA828C0049C1FE /* JLPTData */,
+				1CF495C330CA828C0049C1FE /* JLPTDomain */,
+			);
+			productName = JlptFlashCards;
+			productReference = 1CF494AC30CA3D7A0049C1FE /* JlptFlashCards.app */;
+			productType = "com.apple.product-type.application";
+		};
+		1CF494B830CA3D7C0049C1FE /* JlptFlashCardsTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1CF494CE30CA3D7C0049C1FE /* Build configuration list for PBXNativeTarget "JlptFlashCardsTests" */;
+			buildPhases = (
+				1CF494B530CA3D7C0049C1FE /* Sources */,
+				1CF494B630CA3D7C0049C1FE /* Frameworks */,
+				1CF494B730CA3D7C0049C1FE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1CF494BB30CA3D7C0049C1FE /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1CF494BC30CA3D7C0049C1FE /* JlptFlashCardsTests */,
+			);
+			name = JlptFlashCardsTests;
+			productName = JlptFlashCardsTests;
+			productReference = 1CF494B930CA3D7C0049C1FE /* JlptFlashCardsTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		1CF494C230CA3D7C0049C1FE /* JlptFlashCardsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1CF494D130CA3D7C0049C1FE /* Build configuration list for PBXNativeTarget "JlptFlashCardsUITests" */;
+			buildPhases = (
+				1CF494BF30CA3D7C0049C1FE /* Sources */,
+				1CF494C030CA3D7C0049C1FE /* Frameworks */,
+				1CF494C130CA3D7C0049C1FE /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1CF494C530CA3D7C0049C1FE /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1CF494C630CA3D7C0049C1FE /* JlptFlashCardsUITests */,
+			);
+			name = JlptFlashCardsUITests;
+			productName = JlptFlashCardsUITests;
+			productReference = 1CF494C330CA3D7C0049C1FE /* JlptFlashCardsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1CF494A430CA3D7A0049C1FE /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2710;
+				LastUpgradeCheck = 2710;
+				TargetAttributes = {
+					1CF494AB30CA3D7A0049C1FE = {
+						CreatedOnToolsVersion = 27.1;
+					};
+					1CF494B830CA3D7C0049C1FE = {
+						CreatedOnToolsVersion = 27.1;
+						TestTargetID = 1CF494AB30CA3D7A0049C1FE;
+					};
+					1CF494C230CA3D7C0049C1FE = {
+						CreatedOnToolsVersion = 27.1;
+						TestTargetID = 1CF494AB30CA3D7A0049C1FE;
+					};
+				};
+			};
+			buildConfigurationList = 1CF494A730CA3D7A0049C1FE /* Build configuration list for PBXProject "JlptFlashCards" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 1CF494A330CA3D7A0049C1FE;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				1CF495C030CA828C0049C1FE /* XCLocalSwiftPackageReference "JLPTCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1CF494AD30CA3D7A0049C1FE /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1CF494AB30CA3D7A0049C1FE /* JlptFlashCards */,
+				1CF494B830CA3D7C0049C1FE /* JlptFlashCardsTests */,
+				1CF494C230CA3D7C0049C1FE /* JlptFlashCardsUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1CF494AA30CA3D7A0049C1FE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		1CF494B730CA3D7C0049C1FE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		1CF494C130CA3D7C0049C1FE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1CF494A830CA3D7A0049C1FE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		1CF494B530CA3D7C0049C1FE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+		1CF494BF30CA3D7C0049C1FE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1CF494BB30CA3D7C0049C1FE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1CF494AB30CA3D7A0049C1FE /* JlptFlashCards */;
+			targetProxy = 1CF494BA30CA3D7C0049C1FE /* PBXContainerItemProxy */;
+		};
+		1CF494C530CA3D7C0049C1FE /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1CF494AB30CA3D7A0049C1FE /* JlptFlashCards */;
+			targetProxy = 1CF494C430CA3D7C0049C1FE /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1CF494C930CA3D7C0049C1FE /* Debug configuration for PBXProject "JlptFlashCards" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		1CF494CA30CA3D7C0049C1FE /* Release configuration for PBXProject "JlptFlashCards" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		1CF494CC30CA3D7C0049C1FE /* Debug configuration for PBXNativeTarget "JlptFlashCards" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "JLPT Flash Cards uses the microphone to listen for your spoken Japanese answers.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "JLPT Flash Cards uses speech recognition to evaluate your spoken Japanese answers.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.uedasoft.JlptFlashCards;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		1CF494CD30CA3D7C0049C1FE /* Release configuration for PBXNativeTarget "JlptFlashCards" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "JLPT Flash Cards uses the microphone to listen for your spoken Japanese answers.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "JLPT Flash Cards uses speech recognition to evaluate your spoken Japanese answers.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.uedasoft.JlptFlashCards;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1CF494CF30CA3D7C0049C1FE /* Debug configuration for PBXNativeTarget "JlptFlashCardsTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.uedasoft.JlptFlashCardsTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JlptFlashCards.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/JlptFlashCards";
+			};
+			name = Debug;
+		};
+		1CF494D030CA3D7C0049C1FE /* Release configuration for PBXNativeTarget "JlptFlashCardsTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 27.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.uedasoft.JlptFlashCardsTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/JlptFlashCards.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/JlptFlashCards";
+			};
+			name = Release;
+		};
+		1CF494D230CA3D7C0049C1FE /* Debug configuration for PBXNativeTarget "JlptFlashCardsUITests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.uedasoft.JlptFlashCardsUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = JlptFlashCards;
+			};
+			name = Debug;
+		};
+		1CF494D330CA3D7C0049C1FE /* Release configuration for PBXNativeTarget "JlptFlashCardsUITests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 628CH5N6UW;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.uedasoft.JlptFlashCardsUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = JlptFlashCards;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1CF494A730CA3D7A0049C1FE /* Build configuration list for PBXProject "JlptFlashCards" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1CF494C930CA3D7C0049C1FE /* Debug configuration for PBXProject "JlptFlashCards" */,
+				1CF494CA30CA3D7C0049C1FE /* Release configuration for PBXProject "JlptFlashCards" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		1CF494CB30CA3D7C0049C1FE /* Build configuration list for PBXNativeTarget "JlptFlashCards" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1CF494CC30CA3D7C0049C1FE /* Debug configuration for PBXNativeTarget "JlptFlashCards" */,
+				1CF494CD30CA3D7C0049C1FE /* Release configuration for PBXNativeTarget "JlptFlashCards" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		1CF494CE30CA3D7C0049C1FE /* Build configuration list for PBXNativeTarget "JlptFlashCardsTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1CF494CF30CA3D7C0049C1FE /* Debug configuration for PBXNativeTarget "JlptFlashCardsTests" */,
+				1CF494D030CA3D7C0049C1FE /* Release configuration for PBXNativeTarget "JlptFlashCardsTests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		1CF494D130CA3D7C0049C1FE /* Build configuration list for PBXNativeTarget "JlptFlashCardsUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1CF494D230CA3D7C0049C1FE /* Debug configuration for PBXNativeTarget "JlptFlashCardsUITests" */,
+				1CF494D330CA3D7C0049C1FE /* Release configuration for PBXNativeTarget "JlptFlashCardsUITests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		1CF495C030CA828C0049C1FE /* XCLocalSwiftPackageReference "JLPTCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = JLPTCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1CF495C130CA828C0049C1FE /* JLPTData */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = JLPTData;
+		};
+		1CF495C330CA828C0049C1FE /* JLPTDomain */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = JLPTDomain;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 1CF494A430CA3D7A0049C1FE /* Project object */;
+	validationLevel = 1;
+}
