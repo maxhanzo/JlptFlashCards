@@ -26,29 +26,55 @@
      contains 12 selected, 3 settled, 3 right answers, 3 scored attempts, and 9 unattempted;
      those nine contribute nothing to studied-word or difficulty statistics;
    - repeated finalization is idempotent;
-   - “I said this” updates outcome, pending retry, combo, progress, and result once.
+   - “I said this” updates outcome, pending retry, combo, progress, and result once;
+   - matcher fixtures use the exact JSON examples: `回る、回す / まわる、まわす`, `～君 / ～くん`,
+     `踏む / ふむ`, and `かまう / null`; verify katakana normalization, fragment rejection,
+     early nonmatch followed by a match, unambiguous kanji mapping, and duplicate callbacks;
+   - each scored attempt requests one pronunciation with the matched reading on success or the
+     first reading on a miss; playback completion or bounded recovery starts a one-second hold,
+     and only its expiry precedes the next listening state. The selected collection title remains
+     visible throughout.
 3. Data tests use an in-memory SwiftData container. Verify session result, attempt reasons,
    correction version, active duration, Max Combo, finalization retry, and per-deck progression
    round-trip. Verify one scored attempt is available as Spec 003 practice activity.
 4. App tests verify unavailable on-device Japanese recognition explains the state and offers
    Retry or Exit without scoring. Verify user-facing cancellation/persistence messages.
 5. UI tests verify Ready deck tap → preparation loading → first prompt → single microphone Start
-   → practice → result metrics → sole Close action through the Coordinator. Keep Refresh as a
-   separate deck-picker action. Do not make the full Report UI an acceptance gate here.
+   → practice → saved result metrics → Close plus the outcome-specific Next or Retry action
+   through the Coordinator. Verify that Next, Retry, and Close followed by manual selection use
+   fresh preparation with a new session ID and idle first card. Keep Refresh separate and do not
+   make the full Report UI an acceptance gate here.
+
+6. Domain and data tests verify perfect-pass Close/reopen promotion exactly once, recovery-pass
+   Next with the recovered word once, second-miss Retry at the same tier, early-stop unattempted
+   IDs, Tier 13 capping, and N1/N5 progression independence. Verify repeated save/retry does not
+   duplicate attempts or promotion.
 
 ## Physical iPhone check
 
 Use familiar saved N1 words in a quiet room. Confirm the initial English card appears after
 loading with no recording and idle clocks. Tap the microphone once and verify it starts the
 round, changes to listening dots, and causes later cards to listen automatically. Produce a
-known answer, a healthy silence/wrong first attempt, and a missed retry; confirm yellow and red
-feedback each pronounce exactly once and recognition cannot hear playback.
+known answer, a healthy silence/wrong first attempt, and a missed retry; confirm green, yellow,
+and red feedback each pronounce exactly once, remain visible through playback plus the one-second
+hold, and recognition cannot hear playback.
 
 At the result screen verify “Total cards”, “Number of right answers”, and “Elapsed Time” match
-the played round, including active time only, and that Close is the sole action. Measure false
-misses and speech-finish-to-green-feedback delay for at least 10 familiar words. Test a kana-only
+the played round, including active time only. Verify Close plus Next or Retry according to the
+outcome, then exercise the next Start without relaunching. Measure false misses and
+speech-finish-to-green-feedback delay for at least 10 familiar words. Test a kana-only
 entry with nil reading and confirm its written form is displayed/pronounced once. Do not record
 or log audio/transcripts.
+
+For the playback comparison, run the same missed card once through the automation launch and once
+through a normal launch at the same media volume and output route. Use the DEBUG console filter
+`subsystem:com.uedasoft.JlptFlashCards category:(speech-playback OR speech-capture)` and compare
+the lifecycle-only events `utterance-submitted`, `synthesis-started`, `synthesis-finished` or
+`synthesis-cancelled`, `completion-delivered`, capture generation start/stop, and route. The
+current `-uiTestPractice` automation launch intentionally injects a no-op pronunciation closure
+so UI timing is deterministic; it cannot prove audibility. A normal launch uses the production
+`SystemJapaneseSpeechPlayback`; a playback spy proves the requested reading but does not prove
+audibility.
 
 ## Ownership boundary
 

@@ -52,6 +52,7 @@ final class PracticeViewModel: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
     private var speechReady = true
     private let recognitionStartGate = RecognitionStartGate()
+    private var activeRecognitionToken: UUID?
     #if DEBUG
     private let logger = Logger(subsystem: "com.uedasoft.JlptFlashCards", category: "practice-view-model")
     private var timerGeneration = 0
@@ -68,6 +69,7 @@ final class PracticeViewModel: ObservableObject {
         self.timerScheduler = timerScheduler ?? CombinePracticeTimerScheduler()
         self.speechReady = recognizer == nil
         state = .loaded(engine.state)
+        (recognizer as? SystemJapaneseSpeechRecognizer)?.setDiagnosticRoundID(engine.prepared.sessionID)
         engine.stateObserver = { [weak self] next in
             if Thread.isMainThread {
                 self?.publish(next)
@@ -119,7 +121,7 @@ final class PracticeViewModel: ObservableObject {
     }
 
     private func prepareForPlayback() {
-        recognizer?.stop()
+        stopCapture()
         recognitionStartGate.reset()
         inputLevel = 0
         captureState = .ready
@@ -129,18 +131,26 @@ final class PracticeViewModel: ObservableObject {
         guard let recognizer else { return }
         let token = engine.currentAttemptToken
         guard recognitionStartGate.beginIfNeeded(token) else { return }
+        activeRecognitionToken = token
         recognizer.start(
             token: engine.currentAttemptToken,
             finished: { [weak self] token, time in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.state = .loaded(self.engine.speechFinished(at: time))
+                    let before = self.engine.state
+                    let next = self.engine.speechFinished(at: time)
+                    self.debugLog("t=\(time) recognition-finished token=\(token.uuidString) before=\(String(describing: before.phase)) after=\(String(describing: next.phase))")
+                    self.state = .loaded(next)
                 }
             },
             transcript: { [weak self] token, text, time, isFinal in
                 Task { @MainActor in
                     guard let self else { return }
-                    self.state = .loaded(self.engine.transcript(text, at: time, token: token, isFinal: isFinal))
+                    let before = self.engine.state
+                    let attemptCount = self.engine.attempts.count
+                    let next = self.engine.transcript(text, at: time, token: token, isFinal: isFinal)
+                    self.debugLog("t=\(time) recognition-candidate token=\(token.uuidString) final=\(isFinal) candidateLength=\(text.count) before=\(String(describing: before.phase)) after=\(String(describing: next.phase)) attemptsDelta=\(self.engine.attempts.count - attemptCount)")
+                    self.state = .loaded(next)
                 }
             },
             interruption: { [weak self] failure in
@@ -173,7 +183,7 @@ final class PracticeViewModel: ObservableObject {
             inputLevel = 0
             captureState = .ready
         } else if next.phase == .finished || next.phase == .stopped {
-            recognizer?.stop()
+            stopCapture()
             recognitionStartGate.reset()
             inputLevel = 0
             captureState = .ready
@@ -209,10 +219,23 @@ final class PracticeViewModel: ObservableObject {
     func stop() {
         debugLog("timer-cancelled reason=stop")
         timer?.cancel()
-        recognizer?.stop()
+        stopCapture()
         recognitionStartGate.reset()
         captureState = .ready
         publish(engine.state)
+    }
+
+    /// Releases capture before this round is removed so a following round can
+    /// acquire the shared audio session without inheriting stale callbacks.
+    func endCapture(completion: @escaping @MainActor () -> Void = {}) {
+        timer?.cancel()
+        timer = nil
+        recognitionStartGate.reset()
+        inputLevel = 0
+        captureState = .ready
+        stopCapture {
+            Task { @MainActor in completion() }
+        }
     }
 
     func said(_ text: String) { publish(engine.transcript(text, at: engine.state.roundRemaining)) }
@@ -220,7 +243,7 @@ final class PracticeViewModel: ObservableObject {
     func pauseForReport() {
         debugLog("timer-cancelled reason=report-pause")
         timer?.cancel()
-        recognizer?.stop()
+        stopCapture()
         recognitionStartGate.reset()
         captureState = .ready
         publish(engine.pauseForReport())
@@ -230,5 +253,19 @@ final class PracticeViewModel: ObservableObject {
     deinit {
         timer?.cancel()
         cancellables.removeAll()
+        recognizer?.stop(token: activeRecognitionToken, completion: {})
+    }
+
+    private func stopCapture(completion: @escaping () -> Void = {}) {
+        guard let recognizer, let token = activeRecognitionToken else {
+            completion()
+            return
+        }
+        recognizer.stop(token: token) { [weak self] in
+            Task { @MainActor in
+                self?.activeRecognitionToken = nil
+                completion()
+            }
+        }
     }
 }

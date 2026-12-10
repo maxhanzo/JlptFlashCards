@@ -3,12 +3,14 @@ import JLPTDomain
 
 struct PracticeView: View {
     @ObservedObject private var viewModel: PracticeViewModel
+    let collectionTitle: String
     let onStop: () -> Void
     let onReport: () -> Void
     let onResult: (SessionResult) -> Void
 
-    init(viewModel: PracticeViewModel, onStop: @escaping () -> Void, onReport: @escaping () -> Void, onResult: @escaping (SessionResult) -> Void) {
+    init(viewModel: PracticeViewModel, collectionTitle: String, onStop: @escaping () -> Void, onReport: @escaping () -> Void, onResult: @escaping (SessionResult) -> Void) {
         _viewModel = ObservedObject(wrappedValue: viewModel)
+        self.collectionTitle = collectionTitle
         self.onStop = onStop; self.onReport = onReport; self.onResult = onResult
     }
 
@@ -101,7 +103,7 @@ struct PracticeView: View {
                 }
             }
         }
-        .navigationTitle("Flashcard Frenzy")
+        .navigationTitle(collectionTitle)
     }
 
     private func time(_ value: TimeInterval) -> String {

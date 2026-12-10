@@ -9,8 +9,11 @@
 - `roundDuration`: 120 seconds at every tier.
 - `transcriptGracePeriod`: 2 seconds from speech-finished; at 120 seconds elapsed time freezes,
   new answers close, and a reserved token may settle once during its remaining grace.
-- `feedbackDuration`: 1 second default for visual feedback; pronunciation completion may extend
-  the feedback state without consuming card time.
+- `feedbackDuration`: 1 second default hold after pronunciation completion or bounded recovery;
+  pronunciation may extend the visible feedback without consuming card time.
+- `playbackRecoveryTimeout`: 2 seconds default upper bound for a playback request that never
+  starts or never reports completion; a real completion advances earlier, and late callbacks are
+  ignored.
 
 ### PreparedRound
 
@@ -73,8 +76,10 @@ and the derived snapshot version used to update combo, queue, progress, and resu
 
 ### DeckPracticeProgressRecord
 
-One row per JLPT deck: current tier, passed tiers, best Max Combo, and last successful
-finalization ID. A failed save never advances this record.
+One row per JLPT deck: current tier, passed tiers, best Max Combo, and the session ID of the
+last successful finalization as the logical promotion idempotency key. A failed save never
+advances this record. The persisted session record remains the source of the previous result
+when the learner later reopens the deck.
 
 ## State and persistence invariants
 

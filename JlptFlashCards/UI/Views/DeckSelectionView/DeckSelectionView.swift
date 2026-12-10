@@ -6,12 +6,14 @@ struct DeckSelectionView: View {
     @StateObject private var viewModel: DeckSelectionViewModel
     @ObservedObject private var coordinator: Coordinator
     let prepare: (JLPTLevelIdentifier) -> AnyPublisher<PreparedRound, RepositoryError>
+    let prepareRound: (JLPTLevelIdentifier, [String], Set<String>, Int?) -> AnyPublisher<PreparedRound, RepositoryError>
     let save: (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError>
 
-    init(viewModel: DeckSelectionViewModel, coordinator: Coordinator, prepare: @escaping (JLPTLevelIdentifier) -> AnyPublisher<PreparedRound, RepositoryError>, save: @escaping (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError>) {
+    init(viewModel: DeckSelectionViewModel, coordinator: Coordinator, prepare: @escaping (JLPTLevelIdentifier) -> AnyPublisher<PreparedRound, RepositoryError>, prepareRound: @escaping (JLPTLevelIdentifier, [String], Set<String>, Int?) -> AnyPublisher<PreparedRound, RepositoryError>, save: @escaping (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError>) {
         _viewModel = StateObject(wrappedValue: viewModel)
         _coordinator = ObservedObject(wrappedValue: coordinator)
         self.prepare = prepare
+        self.prepareRound = prepareRound
         self.save = save
     }
 
@@ -24,7 +26,7 @@ struct DeckSelectionView: View {
                     case .deck(let level):
                         Text(level.rawValue)
                     case .prepare(let level):
-                        PracticeFlowView(preparationPublisher: prepare(level), save: save)
+                        PracticeFlowView(preparationPublisher: prepare(level), deck: level, prepare: prepareRound, save: save, onClose: { coordinator.pop() })
                     }
                 }
         }

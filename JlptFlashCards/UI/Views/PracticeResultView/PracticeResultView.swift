@@ -3,6 +3,7 @@ import JLPTDomain
 
 struct PracticeResultView: View {
     let result: SessionResult
+    let onPrimary: () -> Void
     var saveMessage: String? = nil
     var onRetry: (() -> Void)? = nil
     var onExit: (() -> Void)? = nil
@@ -19,6 +20,11 @@ struct PracticeResultView: View {
             Button("Close", action: onClose)
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("practice-result-close")
+            if saveMessage == nil {
+                Button(primaryTitle, action: onPrimary)
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("practice-result-primary")
+            }
             if let saveMessage {
                 Text(saveMessage).foregroundStyle(.red)
                 Button("Retry save", action: { onRetry?() })
@@ -27,6 +33,13 @@ struct PracticeResultView: View {
         }
         .padding()
         .navigationTitle("Result")
+    }
+
+    private var primaryTitle: String {
+        switch result.outcome {
+        case .perfect, .passed: return "Next"
+        case .completedNotPassed, .timedOut, .stoppedEarly: return "Retry"
+        }
     }
 
     private var title: String {

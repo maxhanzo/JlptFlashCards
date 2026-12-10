@@ -3,10 +3,12 @@ import JLPTDomain
 
 struct PracticePreparationView: View {
     @StateObject private var viewModel: PracticePreparationViewModel
+    let collectionTitle: String
     let onStart: () -> Void
 
-    init(viewModel: PracticePreparationViewModel, onStart: @escaping () -> Void) {
+    init(viewModel: PracticePreparationViewModel, collectionTitle: String, onStart: @escaping () -> Void) {
         _viewModel = StateObject(wrappedValue: viewModel)
+        self.collectionTitle = collectionTitle
         self.onStart = onStart
     }
 
@@ -37,7 +39,7 @@ struct PracticePreparationView: View {
                 .padding()
             }
         }
-        .navigationTitle("Practice")
+        .navigationTitle(collectionTitle)
         .task { viewModel.prepare() }
         .onChange(of: viewModel.preparedRound) { _, round in
             if round != nil { onStart() }

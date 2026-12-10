@@ -13,6 +13,17 @@ The progress bar is `settled distinct words / actual selected target`. Prompt pr
 settled words, and right answers remain separate metrics. A first miss queues one ordered retry
 without advancing progress; resolving that retry advances progress exactly once.
 
+The selected vocabulary collection is the practice navigation title (for example, `JLPT N1`)
+through preparation, listening, feedback, and retries; the title is independent of per-deck tier
+progression. Spoken grading is whole-word reading matching: split Japanese-comma alternatives,
+trim and strip edge placeholders, normalize katakana to hiragana, preserve meaningful small っ,
+voicing, and vowel length, and use only unambiguous written-form/reading mappings for kanji
+candidates. Every scored attempt requests exactly one pronunciation using the matched reading on
+success or the first listed reading on a miss. Playback completion or bounded recovery starts a
+one-second feedback hold; the next card starts only after that hold, and its response timer starts
+only when that card is visible and speech ready. Candidate timing is evaluated against the current
+card's own eight-second window, not the round start.
+
 ## Design references
 
 The screenshots are interaction-state references only; prompts come from the selected saved
@@ -37,7 +48,8 @@ deck and the result screen follows the approved Spec 002 scope.
   answer, pronounces once, settles needs-practice, and exhausts the two attempts.
 - [Design08.PNG](design/Design08.PNG) — Session result: show “Total cards” for actual distinct
   selection, “Number of right answers” for distinct correct words including recoveries, and
-  “Elapsed Time” with clock icon for active time. Use only “Close”; omit mascot, XP, and
+  “Elapsed Time” with clock icon for active time. Show Close beside Next for perfect or recovery
+  passes, and Close beside Retry for incomplete or unsuccessful rounds. Omit mascot, XP, and
   share/download controls. Retain Max Combo.
 
 For `reading == nil` (for example a kana-only word), display and pronounce the written form
@@ -101,8 +113,10 @@ JlptFlashCardsTests/
 JlptFlashCardsUITests/
 ```
 
-The full result and history are owned by Spec 002. Spec 003 consumes the persisted records and
-owns the Report UI; its end-to-end Report check is not duplicated here.
+The full result and history are owned by Spec 002. Finalization saves the result and attempt
+outcomes before result navigation; promotion is idempotent per session and independent per deck.
+Next, Retry, and manual deck selection share fresh-round preparation. Spec 003 consumes the
+persisted records and owns the Report UI; its end-to-end Report check is not duplicated here.
 
 ## Complexity Tracking
 

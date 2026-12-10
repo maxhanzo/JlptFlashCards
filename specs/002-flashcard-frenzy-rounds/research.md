@@ -30,9 +30,12 @@ projections of engine state.
 | Report pause | paused | paused | capture and playback stopped; resume same card |
 | Finished/stopped | stopped | stopped | all resources released |
 
-Feedback has a fixed initial default of 1.0 seconds for green/yellow/red visual feedback, and
-pronunciation duration may extend yellow/red feedback. Feedback does not consume card time or
-create a new deadline; the round clock remains active unless the entire feature is paused.
+Feedback has a fixed 1.0-second hold for green/yellow/red visual feedback after pronunciation
+finishes. Pronunciation duration may extend the visible feedback, but playback completion starts
+the hold rather than advancing immediately. A separate 2.0-second playback-recovery bound handles
+a synthesizer that never starts or never reports completion; recovery starts the same hold.
+Feedback and its one-second hold do not consume card time or create a new deadline; the round clock remains active
+unless the entire feature is paused.
 The same active-time accumulator is used by the engine and the result’s “Elapsed Time” value.
 
 ### Speech-finished and late transcription

@@ -39,13 +39,15 @@ public struct PracticeConfiguration: Codable, Equatable, Sendable {
     public var roundDuration: TimeInterval
     public var transcriptGracePeriod: TimeInterval
     public var feedbackDuration: TimeInterval
+    public var playbackRecoveryTimeout: TimeInterval
 
     public init(
         tierTargets: [Int] = Array(stride(from: 10, through: 34, by: 2)),
         cardResponseTimeout: TimeInterval = 8,
         roundDuration: TimeInterval = 120,
         transcriptGracePeriod: TimeInterval = 2,
-        feedbackDuration: TimeInterval = 1
+        feedbackDuration: TimeInterval = 1,
+        playbackRecoveryTimeout: TimeInterval = 2
     ) {
         precondition(tierTargets.count == 13)
         self.tierTargets = tierTargets
@@ -53,6 +55,7 @@ public struct PracticeConfiguration: Codable, Equatable, Sendable {
         self.roundDuration = roundDuration
         self.transcriptGracePeriod = transcriptGracePeriod
         self.feedbackDuration = feedbackDuration
+        self.playbackRecoveryTimeout = playbackRecoveryTimeout
     }
 
     public func target(for tier: Int) -> Int { tierTargets[max(0, min(12, tier - 1))] }

@@ -19,6 +19,84 @@ struct JlptFlashCardsTests {
         // https://developer.apple.com/documentation/testing
     }
 
+    @Test func matchingPartialRecognitionCreditsTheCurrentAttempt() {
+        let clock = ViewModelPlaybackTestClock()
+        let word = VocabularyWord(sourceID: "踏む", writtenForm: "踏む", reading: "ふむ", englishMeaning: "to step on")
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            playback: { _, _ in }
+        )
+
+        engine.start()
+        let token = engine.currentAttemptToken
+        let presentation = engine.transcript("ふむ", at: 1, token: token, isFinal: false)
+
+        #expect(presentation.feedback == .correct)
+        #expect(engine.attempts.count == 1)
+        #expect(engine.attempts.first?.result == .correct)
+    }
+
+    @Test @MainActor
+    func productionSpeechAdapterBoundaryMatchesAlternativesAndIgnoresDuplicateCallbacks() async {
+        let clock = ViewModelPlaybackTestClock()
+        let recognizer = BoundaryRecognizerSpy()
+        let playback = ViewModelPlaybackSpy()
+        let word = VocabularyWord(sourceID: "turn", writtenForm: "回る、回す", reading: "まわる、まわす", englishMeaning: "turn")
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            pronunciation: { _, reading, completion in
+                playback.texts.append(reading)
+                playback.completions.append(completion)
+            }
+        )
+        let viewModel = PracticeViewModel(engine: engine, recognizer: recognizer)
+
+        viewModel.start()
+        let token = engine.currentAttemptToken
+        recognizer.emitTranscript(token: token, value: "まわ", time: 1, isFinal: false)
+        await Task.yield()
+        #expect(engine.state.phase == .listening)
+        recognizer.emitTranscript(token: token, value: "マワス", time: 2, isFinal: false)
+        await Task.yield()
+        #expect(engine.state.feedback == .correct)
+        #expect(playback.texts == ["まわす"])
+
+        recognizer.emitTranscript(token: token, value: "マワス", time: 2.1, isFinal: true)
+        await Task.yield()
+        #expect(engine.attempts.count == 1)
+        playback.completions[0]()
+        clock.now = 0.9
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "turn")
+        #expect(engine.state.phase == .feedback)
+        clock.now = 1.0
+        viewModel.tickForTesting()
+        #expect(engine.state.phase == .finished)
+    }
+
+    @Test
+    func suffixReadingUsesSpokenTextWithoutPlaceholder() {
+        let clock = ViewModelPlaybackTestClock()
+        var spokenReadings: [String] = []
+        let word = VocabularyWord(sourceID: "ward", writtenForm: "～区", reading: "～く", englishMeaning: "district")
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n4, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            pronunciation: { _, reading, completion in
+                spokenReadings.append(reading)
+                completion()
+            }
+        )
+
+        engine.start()
+        engine.transcript("ク", at: 1, isFinal: false)
+
+        #expect(engine.state.feedback == .correct)
+        #expect(spokenReadings == ["く"])
+    }
+
     @Test func userFacingCancellationMessageIsSafe() {
         #expect(UserFacingError.message(for: .cancelled).contains("cancelled"))
         #expect(!UserFacingError.message(for: .network("private diagnostic")).contains("private diagnostic"))
@@ -33,6 +111,76 @@ struct JlptFlashCardsTests {
 
         #expect(!generations.accepts(first))
         #expect(generations.accepts(retry))
+    }
+
+    @Test func invalidInputFormatsAreRejectedBeforeAudioTapInstallation() {
+        #expect(!AudioInputFormatValidity.isValid(sampleRate: 0, channelCount: 1))
+        #expect(!AudioInputFormatValidity.isValid(sampleRate: 44_100, channelCount: 0))
+        #expect(!AudioInputFormatValidity.isValid(sampleRate: 0, channelCount: 0))
+        #expect(AudioInputFormatValidity.isValid(sampleRate: 44_100, channelCount: 1))
+    }
+
+    @Test func repeatedCaptureTeardownInvalidatesEveryOlderGeneration() {
+        let generations = SpeechCaptureGenerationGate()
+        let first = generations.begin()
+        generations.invalidate()
+        generations.invalidate()
+        let second = generations.begin()
+
+        #expect(!generations.accepts(first))
+        #expect(!generations.accepts(second - 1))
+        #expect(generations.accepts(second))
+    }
+
+    @Test
+    func delayedTeardownFromCaptureACannotReleaseCaptureB() {
+        let coordinator = PracticeAudioSessionCoordinator.shared
+        let owner = UUID()
+
+        coordinator.sync {
+            let firstToken = UUID()
+            let secondToken = UUID()
+            coordinator.claimCapture(for: owner, token: firstToken)
+            coordinator.claimCapture(for: owner, token: secondToken)
+            coordinator.releaseCapture(for: owner, token: firstToken)
+            #expect(coordinator.ownsCapture(owner, token: secondToken))
+            coordinator.releaseCapture(for: owner, token: secondToken)
+        }
+    }
+
+    @Test @MainActor
+    func nextCaptureStartsOnlyAfterPreviousTeardownCompletes() async {
+        let recognizer = ViewModelRecognizerSpy()
+        recognizer.deferStop = true
+        let word = VocabularyWord(sourceID: "A", writtenForm: "現像", reading: "げんぞう", englishMeaning: "developing")
+        let firstEngine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n5, tier: 1, configuredTarget: 1, words: [word]),
+            clock: ViewModelPlaybackTestClock(),
+            playback: { _, _ in }
+        )
+        let firstViewModel = PracticeViewModel(engine: firstEngine, recognizer: recognizer)
+        firstViewModel.start()
+
+        var secondStarted = false
+        var secondViewModel: PracticeViewModel?
+        firstViewModel.endCapture {
+            let secondEngine = PracticeRoundEngine(
+                prepared: PreparedRound(deck: .n5, tier: 1, configuredTarget: 1, words: [word]),
+                clock: ViewModelPlaybackTestClock(),
+                playback: { _, _ in }
+            )
+            let next = PracticeViewModel(engine: secondEngine, recognizer: recognizer)
+            secondViewModel = next
+            next.start()
+            secondStarted = true
+        }
+
+        #expect(!secondStarted)
+        recognizer.finishDeferredStop()
+        for _ in 0..<3 { await Task.yield() }
+        #expect(secondStarted)
+        #expect(recognizer.startCount == 2)
+        #expect(secondViewModel != nil)
     }
 
     @Test func listeningAttemptStartsRecognitionOnlyOncePerToken() {
@@ -81,6 +229,8 @@ struct JlptFlashCardsTests {
         #expect(playback.texts == ["げんぞう"])
 
         playback.completions[0]()
+        clock.now = 11.0
+        viewModel.tickForTesting()
 
         guard case .loaded(let next) = viewModel.state else {
             Issue.record("Expected the next prompt after playback completion")
@@ -114,17 +264,23 @@ struct JlptFlashCardsTests {
         viewModel.start()
         clock.now = 8
         viewModel.tickForTesting()
-        clock.now = 9
+        clock.now = 10
         viewModel.tickForTesting()
 
         guard case .loaded(let recovered) = viewModel.state else {
             Issue.record("Expected bounded playback recovery")
             return
         }
-        #expect(recovered.word?.sourceID == "B")
+        #expect(recovered.word?.sourceID == "A")
+        #expect(recovered.phase == .feedback)
         #expect(recovered.progress == 0)
 
         playback.completions[0]()
+        clock.now = 10.5
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "A")
+        clock.now = 11.0
+        viewModel.tickForTesting()
 
         guard case .loaded(let afterLateCallback) = viewModel.state else {
             Issue.record("Expected the current prompt after a late callback")
@@ -163,13 +319,15 @@ struct JlptFlashCardsTests {
         #expect(engine.state.progress == 0)
 
         playback.completions[0]()
+        clock.now = 9.0
+        viewModel.tickForTesting()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
         #expect(engine.currentAttemptToken != aToken)
         #expect(recognizer.startCount == 2)
 
-        clock.now = 16
+        clock.now = 17
         viewModel.tickForTesting()
         #expect(playback.texts == ["げんぞう", "ことばB"])
         #expect(engine.state.feedback == .firstMiss)
@@ -177,12 +335,14 @@ struct JlptFlashCardsTests {
         #expect(engine.state.progress == 0)
 
         playback.completions[1]()
+        clock.now = 18.0
+        viewModel.tickForTesting()
         #expect(engine.state.word?.sourceID == "C")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
         #expect(engine.state.progress == 0)
 
-        clock.now = 24
+        clock.now = 26
         viewModel.tickForTesting()
         #expect(playback.texts.count == 3)
         #expect(engine.state.feedback == .firstMiss)
@@ -190,6 +350,8 @@ struct JlptFlashCardsTests {
         #expect(engine.state.progress == 0)
 
         playback.completions[2]()
+        clock.now = 27.0
+        viewModel.tickForTesting()
         #expect(engine.state.word?.sourceID == "A")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.progress == 0)
@@ -215,20 +377,25 @@ struct JlptFlashCardsTests {
         viewModel.start()
         clock.now = 8
         viewModel.tickForTesting()
-        clock.now = 9
+        clock.now = 10
         viewModel.tickForTesting()
 
-        #expect(engine.state.word?.sourceID == "B")
-        #expect(engine.state.phase == .listening)
-        #expect(engine.state.cardRemaining == 8)
+        #expect(engine.state.word?.sourceID == "A")
+        #expect(engine.state.phase == .feedback)
+        #expect(engine.state.cardRemaining == 0)
         #expect(engine.state.progress == 0)
 
         playback.completions[0]()
+        clock.now = 10.5
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "A")
+        clock.now = 11
+        viewModel.tickForTesting()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
 
-        clock.now = 17
+        clock.now = 19
         viewModel.tickForTesting()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.feedback == .firstMiss)
@@ -266,10 +433,12 @@ struct JlptFlashCardsTests {
         #expect(engine.state.feedback == .firstMiss)
         #expect(playback.texts == ["ふむ"])
         playback.completions[0]()
+        clock.now = 9
+        scheduler.fire()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.phase == .listening)
 
-        clock.now = 9
+        clock.now = 10
         scheduler.fire()
         guard case .loaded(let bListening) = viewModel.state else {
             Issue.record("Expected B to be published as listening")
@@ -277,7 +446,7 @@ struct JlptFlashCardsTests {
         }
         #expect(bListening.word?.sourceID == "B")
         #expect(bListening.cardRemaining == 7)
-        #expect(bListening.roundRemaining == 111)
+        #expect(bListening.roundRemaining == 110)
 
         clock.now = 17
         scheduler.fire()
@@ -286,20 +455,190 @@ struct JlptFlashCardsTests {
         #expect(engine.state.progress == 0)
         #expect(playback.texts == ["ふむ", "ことばB"])
         playback.completions[1]()
+        clock.now = 18
+        scheduler.fire()
         #expect(engine.state.word?.sourceID == "C")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
 
-        clock.now = 18
+        clock.now = 19
         scheduler.fire()
         #expect(engine.state.cardRemaining == 7)
         #expect(engine.state.word?.sourceID == "C")
+    }
+
+    @Test @MainActor
+    func everyFeedbackColorPronouncesOnceAndHoldsBeforeAdvancing() {
+        let clock = ViewModelPlaybackTestClock()
+        let playback = ViewModelPlaybackSpy()
+        let words = [
+            VocabularyWord(sourceID: "A", writtenForm: "現像", reading: "げんぞう", englishMeaning: "developing"),
+            VocabularyWord(sourceID: "B", writtenForm: "言葉B", reading: "ことばB", englishMeaning: "word B"),
+            VocabularyWord(sourceID: "C", writtenForm: "言葉C", reading: "ことばC", englishMeaning: "word C")
+        ]
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 3, words: words),
+            clock: clock,
+            playback: playback.request
+        )
+        let viewModel = PracticeViewModel(engine: engine)
+
+        viewModel.start()
+        clock.now = 1
+        engine.speechFinished(at: 1)
+        engine.transcript("げんぞう", at: 1.1)
+        #expect(engine.state.feedback == .correct)
+        playback.completions[0]()
+        clock.now = 1.9
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "A")
+        clock.now = 2
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "B")
+
+        clock.now = 10
+        viewModel.tickForTesting()
+        #expect(engine.state.feedback == .firstMiss)
+        playback.completions[1]()
+        clock.now = 11
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "C")
+
+        clock.now = 19
+        viewModel.tickForTesting()
+        #expect(engine.state.feedback == .firstMiss)
+        playback.completions[2]()
+        clock.now = 20
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "B")
+
+        clock.now = 28
+        viewModel.tickForTesting()
+        #expect(engine.state.feedback == .secondMiss)
+        #expect(playback.texts == ["げんぞう", "ことばB", "ことばC", "ことばB"])
+        playback.completions[3]()
+        clock.now = 28.9
+        viewModel.tickForTesting()
+        #expect(engine.state.phase == .feedback)
+        clock.now = 29
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "C")
+        #expect(engine.state.phase == .listening)
+        clock.now = 37
+        viewModel.tickForTesting()
+        playback.completions[4]()
+        clock.now = 38
+        viewModel.tickForTesting()
+        #expect(engine.state.phase == .finished)
+    }
+
+    @Test @MainActor
+    func eightFirstTrySuccessesAndFourSuccessfulRetriesPassWithTwelveRightAnswers() {
+        let clock = ViewModelPlaybackTestClock()
+        let playback = ViewModelPlaybackSpy()
+        let words = (0..<12).map {
+            VocabularyWord(sourceID: "word-\($0)", writtenForm: "語\($0)", reading: "ご\($0)", englishMeaning: "word \($0)")
+        }
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 12, words: words),
+            clock: clock,
+            playback: playback.request
+        )
+        let viewModel = PracticeViewModel(engine: engine)
+
+        viewModel.start()
+        for index in 0..<8 {
+            clock.now += 1
+            engine.speechFinished(at: clock.now)
+            engine.transcript("ご\(index)", at: clock.now)
+            finishFeedback(clock: clock, playback: playback, viewModel: viewModel)
+        }
+        for _ in 0..<4 {
+            clock.now += 8
+            viewModel.tickForTesting()
+            finishFeedback(clock: clock, playback: playback, viewModel: viewModel)
+        }
+        for index in 8..<12 {
+            clock.now += 1
+            engine.speechFinished(at: clock.now)
+            engine.transcript("ご\(index)", at: clock.now)
+            finishFeedback(clock: clock, playback: playback, viewModel: viewModel)
+        }
+
+        guard let result = engine.state.result else {
+            Issue.record("Expected the completed retry round to have a result")
+            return
+        }
+        #expect(result.totalCards == 12)
+        #expect(result.numberOfRightAnswers == 12)
+        #expect(result.outcome == .passed)
+        #expect(engine.progression.currentTier == 2)
+    }
+
+    @Test @MainActor
+    func eightSuccessesAndFourSecondMissesShowEightRightAnswersAndKeepTier() {
+        let clock = ViewModelPlaybackTestClock()
+        let playback = ViewModelPlaybackSpy()
+        let words = (0..<12).map {
+            VocabularyWord(sourceID: "word-\($0)", writtenForm: "語\($0)", reading: "ご\($0)", englishMeaning: "word \($0)")
+        }
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 12, words: words),
+            clock: clock,
+            playback: playback.request
+        )
+        let viewModel = PracticeViewModel(engine: engine)
+
+        viewModel.start()
+        for index in 0..<8 {
+            clock.now += 1
+            engine.speechFinished(at: clock.now)
+            engine.transcript("ご\(index)", at: clock.now)
+            finishFeedback(clock: clock, playback: playback, viewModel: viewModel)
+        }
+        for _ in 0..<4 {
+            clock.now += 8
+            viewModel.tickForTesting()
+            finishFeedback(clock: clock, playback: playback, viewModel: viewModel)
+        }
+        for _ in 0..<4 {
+            clock.now += 8
+            viewModel.tickForTesting()
+            finishFeedback(clock: clock, playback: playback, viewModel: viewModel)
+        }
+
+        guard let result = engine.state.result else {
+            Issue.record("Expected the completed retry round to have a result")
+            return
+        }
+        #expect(result.totalCards == 12)
+        #expect(result.numberOfRightAnswers == 8)
+        #expect(result.settledCards == 12)
+        #expect(result.outcome == .completedNotPassed)
+        #expect(engine.progression.currentTier == 1)
+    }
+
+    @MainActor
+    private func finishFeedback(
+        clock: ViewModelPlaybackTestClock,
+        playback: ViewModelPlaybackSpy,
+        viewModel: PracticeViewModel
+    ) {
+        guard let completion = playback.completions.last else {
+            Issue.record("Expected one pronunciation request for the scored attempt")
+            return
+        }
+        completion()
+        clock.now += 1
+        viewModel.tickForTesting()
     }
 
     private final class ViewModelRecognizerSpy: JapaneseSpeechRecognizer {
         var isReady = true
         var startCount = 0
         var stopCount = 0
+        var deferStop = false
+        private var deferredStop: (() -> Void)?
 
         func requestReadiness(_ completion: @escaping (Bool) -> Void) {
             completion(true)
@@ -315,8 +654,19 @@ struct JlptFlashCardsTests {
             startCount += 1
         }
 
-        func stop() {
+        func stop(token: UUID?, completion: @escaping () -> Void) {
             stopCount += 1
+            if deferStop {
+                deferredStop = completion
+            } else {
+                completion()
+            }
+        }
+
+        func finishDeferredStop() {
+            let completion = deferredStop
+            deferredStop = nil
+            completion?()
         }
     }
 
@@ -331,6 +681,35 @@ private final class ViewModelPlaybackSpy {
     func request(_ word: VocabularyWord, completion: @escaping () -> Void) {
         texts.append(word.reading ?? word.writtenForm)
         completions.append(completion)
+    }
+}
+
+private final class BoundaryRecognizerSpy: JapaneseSpeechRecognizer {
+    var isReady = true
+    private var transcriptHandler: ((UUID, String, TimeInterval, Bool) -> Void)?
+    private var interruptionHandler: ((SpeechCaptureFailure) -> Void)?
+
+    func requestReadiness(_ completion: @escaping (Bool) -> Void) { completion(true) }
+
+    func start(
+        token: UUID,
+        finished: @escaping (UUID, TimeInterval) -> Void,
+        transcript: @escaping (UUID, String, TimeInterval, Bool) -> Void,
+        interruption: @escaping (SpeechCaptureFailure) -> Void,
+        inputLevel: @escaping (Float) -> Void
+    ) {
+        transcriptHandler = transcript
+        interruptionHandler = interruption
+    }
+
+    func stop(token: UUID?, completion: @escaping () -> Void) {
+        transcriptHandler = nil
+        interruptionHandler = nil
+        completion()
+    }
+
+    func emitTranscript(token: UUID, value: String, time: TimeInterval, isFinal: Bool) {
+        transcriptHandler?(token, value, time, isFinal)
     }
 }
 

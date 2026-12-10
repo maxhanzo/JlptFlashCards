@@ -56,6 +56,9 @@ struct JlptFlashCardsApp: App {
                     viewModel: viewModel,
                     coordinator: coordinator,
                     prepare: { [prepareUseCase] level in prepareUseCase.execute(level: level) },
+                    prepareRound: { [prepareUseCase] level, preferred, excluded, tier in
+                        prepareUseCase.execute(level: level, preferredSourceIDs: preferred, excludedSourceIDs: excluded, tierOverride: tier)
+                    },
                     save: { [practiceRepository] result, selectedIDs, attempts, progression in
                         practiceRepository.finalize(result, selectedSourceIDs: selectedIDs, attempts: attempts, progression: progression)
                     }

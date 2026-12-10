@@ -128,9 +128,9 @@ repository and verify result metrics, attempts, unattempted words, progression, 
 - [ ] T040 [US3] Implement result aggregation and idempotent finalization in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `SessionResult.totalCards`, `SessionResult.numberOfRightAnswers`, `SessionResult.settledCards`, `SessionResult.elapsedActiveDuration`, and `SessionResult.maxCombo`; freeze deadline results at 2:00.
 - [ ] T041 [US3] Implement selected-ID minus scored-attempt-ID derivation in `JLPTCore/Sources/JLPTDomain/Models/PracticeModels.swift` or the history use case, citing `data-model.md` `WordOutcome.unattempted` and `PreparedRound.selectedWords`; keep pending first misses distinct from unattempted words and reserve miss reasons for scored misses.
 - [ ] T042 [US3] Implement session finalization, correction persistence, and per-deck progression update in `JLPTCore/Sources/JLPTData/Repositories/Local/PracticeRepositories.swift`, citing `data-model.md` fields `PracticeSessionRecord.selectedSourceIDs`, `PracticeSessionRecord.finalizationStatus`, `PracticeSessionRecord.resultOutcome`, and `DeckPracticeProgressRecord.currentTier`; use one serialized transaction or equivalent and do not advance tier when saving fails.
-- [ ] T043 [US3] Implement `UI/Views/PracticeResultView/PracticeResultViewModel.swift` to render persisted result state and user-safe save errors, exposing only Close navigation and retaining Max Combo/history data for Spec 003.
-- [ ] T044 [US3] Implement `UI/Views/PracticeResultView/PracticeResultView.swift` with the exact “Total cards”, “Number of right answers”, and “Elapsed Time” labels, clock icon, active m:ss formatting, Max Combo if included by the design, and sole Close action; omit mascot, XP, and share/download controls.
-- [ ] T045 [US3] Complete Coordinator result routing and Close behavior in `UI/Navigation/Coordinator.swift`, ensuring session finalization completes before result dismissal and that full Report UI remains outside Spec 002.
+- [X] T043 [US3] Implement `UI/Views/PracticeResultView/PracticeResultViewModel.swift` to render the saved result state and user-safe save errors while retaining Max Combo/history data for Spec 003.
+- [X] T044 [US3] Implement `UI/Views/PracticeResultView/PracticeResultView.swift` with the exact result metrics, Close plus outcome-specific Next or Retry, save-failure Retry/Exit recovery, and no mascot, XP, or share/download controls.
+- [X] T045 [US3] Complete result routing and Close behavior so finalization succeeds before normal result navigation and Close returns to deck selection; keep full Report UI outside Spec 003.
 
 **Checkpoint**: Spec 002 owns a durable, reloadable session result and history, while Spec 003
 can consume the records without requiring its Report UI to exist.
@@ -140,9 +140,9 @@ can consume the records without requiring its Report UI to exist.
 ## Phase 6: Polish and Cross-Cutting Verification
 
 - [ ] T046 [P] Add app unit tests in `JlptFlashCardsTests/PracticePresentationTests.swift` for user-facing cancellation, persistence failure, unavailable recognition Retry/Exit, result formatting, and nil-reading presentation.
-- [ ] T047 [P] Add UI tests in `JlptFlashCardsUITests/PracticeFlowUITests.swift` for Ready deck → preparation → first prompt → microphone Start → practice → result → sole Close, while verifying Refresh remains separate and Report pause/resume is Coordinator-owned.
+- [ ] T047 [P] Add UI tests in `JlptFlashCardsUITests/PracticeFlowUITests.swift` for Ready deck → preparation → first prompt → microphone Start → practice → saved result → Close plus Next or Retry, while verifying Refresh remains separate and Report pause/resume is Coordinator-owned.
 - [ ] T048 [P] Audit `JlptFlashCards/Speech/`, `JLPTCore/Sources/`, and practice ViewModels for microphone/transcript logging, explicit cancellation ownership, stale subscriptions, and resource release on every terminal path.
-- [ ] T049 Run the affected Xcode build/tests, JLPTCore package tests, UI tests, and configured lint checks; record any unavailable physical-device or on-device-recognition verification in the implementation handoff.
+- [X] T049 Run the affected Xcode build/tests, JLPTCore compilation, UI tests, and configured lint checks; record any unavailable physical-device or on-device-recognition verification in the implementation handoff.
 - [ ] T050 Run the physical-iPhone checks documented in `specs/002-flashcard-frenzy-rounds/quickstart.md` with familiar N1 words, measuring false misses and speech-finish-to-green-feedback delay without recording or logging speech data.
 
 ---
@@ -201,3 +201,76 @@ can consume the records without requiring its Report UI to exist.
 - FR-010–FR-017: T020–T035, including deadline/grace tests T023–T024.
 - FR-018–FR-026: T036–T045, including unattempted derivation T036/T041 and idempotent save T038/T042.
 - The full Report UI and end-to-end Report integration remain Spec 003 responsibilities.
+
+## Clarified-spec reconciliation tasks
+
+These tasks supersede only the affected matching, feedback, title, and playback verification
+details above; they reuse the existing prepared-round, retry-queue, and persistence work.
+
+- [X] T051 Reconcile `plan.md`, `contracts/round-engine.md`, `quickstart.md`, and this task list
+  with the clarified navigation-title, whole-word reading, per-attempt pronunciation, and
+  playback-before-next-card requirements; preserve the existing retry, progression, and
+  persistence behavior.
+- [X] T052 Add deterministic JLPTDomain matcher tests for the exact examples `回る、回す / まわる、
+  まわす`, `～君 / ～くん`, `踏む / ふむ`, and `かまう / null`, covering katakana normalization,
+  placeholder stripping, meaningful small っ/voicing/vowel length, fragment rejection,
+  unambiguous kanji mapping, early nonmatch followed by a match, and duplicate callbacks.
+- [X] T053 Implement the clarified whole-word matcher and return the matched pronunciation reading
+  to the round engine; keep written-form fallback limited to unambiguous mappings and kana-only
+  null-reading entries.
+- [X] T054 Update the round engine and PracticeViewModel boundary so every scored attempt requests
+  exactly one selected pronunciation, feedback remains until playback completion or bounded
+  recovery, and a late/duplicate callback cannot advance twice or alter the next card.
+- [X] T055 Pass the selected JLPT collection title through preparation and practice presentation;
+  verify it remains `JLPT N1`/`JLPT N3` through feedback and retries without coupling it to tier
+  progression.
+- [X] T056 Add production speech-adapter boundary tests for alternative candidates, an early
+  nonmatch followed by a match, duplicate callbacks, one pronunciation per attempt, and playback
+  completion before the next listening window. Keep diagnostics lifecycle-only.
+- [X] T057 [US2] Implement the clarified feedback boundary: every scored attempt requests one
+  pronunciation, playback completion or bounded recovery starts the one-second hold, and only
+  hold expiry advances to the next prompt. Verify green/yellow/red feedback, two consecutive
+  silent cards, fresh eight-second windows, and stale/duplicate playback callbacks.
+- [ ] T058 [US2] Compare automation and normal-launch playback diagnostics on the connected iPhone
+  using route and synthesis lifecycle events, verify Silent Mode on/off at the same volume and
+  route, and report audible playback separately from the playback-spy assertion. Automation's
+  `-uiTestPractice` path is intentionally no-audio; normal launch uses the production adapter.
+- [X] T061 [US2] Keep normal phone-output playback audible when the active route is the built-in
+  receiver by requesting the speaker only when no headphones or Bluetooth output is active;
+  preserve external routes and the existing feedback hold/recovery behavior.
+- [X] T062 [US2] Serialize shared audio-session capture/playback handoff, make capture teardown
+  generation-owned and idempotent, validate hardware/tap formats before `installTap`, and cover
+  invalid input plus repeated stale teardown. Tag production diagnostics with round ID and capture
+  generation. Physical second-round crash, warning, and audibility verification remain pending
+  when the connected device is unavailable to Device Interaction.
+- [X] T063 [US2] Add coordinator-level capture ownership so an old recognizer instance cannot
+  deactivate a newer round's shared audio session; release ownership only for the current owner
+  and stop recognizers when their PracticeViewModel is deallocated.
+- [X] T060 [US3] Correct completed-round outcome classification so a fully settled round with
+  any red second misses stores the actual right-answer count, remains at the current tier, and
+  is not reported as passed; add twelve-card recovery and second-miss regression coverage.
+- [X] T059 Run the affected app tests and Xcode build (including JLPTDomain compilation); record automated and physical
+  verification separately in the handoff.
+
+### Latest result-navigation reconciliation
+
+- [X] T064 Reconcile `plan.md`, `contracts/round-engine.md`, `quickstart.md`, and this task list
+  with save-before-navigation, outcome-specific result actions, independent per-deck progression,
+  and shared fresh-round preparation.
+- [X] T065 Extend `PreparePracticeRoundUseCase` with preferred missed source IDs, exclusions, and
+  an optional tier override while preserving configured target size and distinct initial IDs.
+- [X] T066 Make finalization idempotent at the repository boundary: persist selected IDs and all
+  attempt kinds/results before exposing the result, apply promotion only on the first successful
+  session save, and preserve existing save-failure recovery.
+- [X] T067 Implement Close, Next, and Retry result actions and route all follow-up rounds through
+  one preparation flow with new session IDs, idle first cards, and Start-gated capture.
+- [X] T068 Release the prior PracticeViewModel capture before replacing a round and preserve
+  generation checks so late callbacks cannot interrupt the next round.
+- [X] T069 Add deterministic preparation tests for recovered-word carry-forward, perfect-pass
+  exclusions, target sizing, and duplicate-free initial selection; run the affected app/package
+  and UI tests.
+- [ ] T070 Run the three consecutive-round paths on the connected physical iPhone and record
+  microphone acquisition, first-card spoken credit, and final-card audibility separately.
+- [X] T071 Make Stop/Close teardown completion-owned: retain the recognizer through serialized
+  cleanup, wait for the prior capture to release before preparing the next round, add pending-
+  teardown coverage, and log capture owner/token mismatches without audio or transcript data.

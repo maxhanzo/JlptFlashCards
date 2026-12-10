@@ -4,7 +4,7 @@ public final class PracticeRoundEngine {
     private let clock: PracticeClock
     private let configuration: PracticeConfiguration
     private let matcher: PracticeAnswerMatcher
-    private let playback: (VocabularyWord, @escaping () -> Void) -> Void
+    private let playback: (VocabularyWord, String, @escaping () -> Void) -> Void
     private(set) public var prepared: PreparedRound
     private(set) public var attempts: [PracticeAttempt] = []
     private(set) public var state: PracticePresentation
@@ -23,6 +23,7 @@ public final class PracticeRoundEngine {
     private var token = UUID()
     private var pendingSpeech: (token: UUID, index: Int, kind: PracticeAttemptKind, finishedAt: TimeInterval)?
     private var feedbackStartedAt: TimeInterval?
+    private var playbackPending = false
     private var result: SessionResult?
     private var lastEventTime: TimeInterval = 0
     private(set) public var progression: PracticeTierProgress
@@ -30,12 +31,19 @@ public final class PracticeRoundEngine {
     public var stateObserver: ((PracticePresentation) -> Void)?
     public var beforePlayback: (() -> Void)?
 
-    public init(prepared: PreparedRound, configuration: PracticeConfiguration = PracticeConfiguration(), clock: PracticeClock, matcher: PracticeAnswerMatcher = NormalizedAnswerMatcher(), playback: @escaping (VocabularyWord, @escaping () -> Void) -> Void = { _, completion in completion() }) {
+    public init(
+        prepared: PreparedRound,
+        configuration: PracticeConfiguration = PracticeConfiguration(),
+        clock: PracticeClock,
+        matcher: PracticeAnswerMatcher = NormalizedAnswerMatcher(),
+        playback: @escaping (VocabularyWord, @escaping () -> Void) -> Void = { _, completion in completion() },
+        pronunciation: ((VocabularyWord, String, @escaping () -> Void) -> Void)? = nil
+    ) {
         self.prepared = prepared
         self.configuration = configuration
         self.clock = clock
         self.matcher = matcher
-        self.playback = playback
+        self.playback = pronunciation ?? { word, _, completion in playback(word, completion) }
         self.progression = PracticeTierProgress(deck: prepared.deck, currentTier: prepared.tier)
         self.state = PracticePresentation(phase: .prepared, word: prepared.words.first, feedback: nil, progress: 0, actualTarget: prepared.actualTarget, roundRemaining: configuration.roundDuration, cardRemaining: configuration.cardResponseTimeout, currentCombo: 0, maxCombo: 0)
     }
@@ -55,30 +63,66 @@ public final class PracticeRoundEngine {
         let remaining = max(0, configuration.roundDuration - elapsed)
         let cardElapsed = max(0, clock.now - (cardStartedAt ?? clock.now))
         let cardRemaining = max(0, configuration.cardResponseTimeout - cardElapsed)
-        if remaining <= 0 { finalizeDeadline() }
-        else if state.phase == .feedback, let feedbackStartedAt, clock.now - feedbackStartedAt >= configuration.feedbackDuration {
-            advance(from: index, token: token)
-        } else if cardRemaining <= 0 && state.phase == .listening { timeout() }
-        else if state.phase == .listening { state = presentation(phase: .listening, feedback: nil, cardRemaining: cardRemaining) }
+        if state.phase == .feedback {
+            if let feedbackStartedAt, playbackPending,
+               clock.now - feedbackStartedAt >= configuration.playbackRecoveryTimeout {
+                // Bounded recovery ends playback, then starts the required visual hold.
+                playbackPending = false
+                self.feedbackStartedAt = clock.now
+                stateObserver?(state)
+            } else if let feedbackStartedAt, !playbackPending,
+                      clock.now - feedbackStartedAt >= configuration.feedbackDuration {
+                advance(from: index, token: token)
+            }
+            return state
+        }
+
+        if remaining <= 0 {
+            // A reserved transcript may still settle after the frozen deadline. An active
+            // card with no reserved speech cannot create a new answer at 2:00.
+            finalizeDeadline()
+        } else if cardRemaining <= 0 && state.phase == .listening {
+            _ = timeout()
+        } else if state.phase == .listening {
+            state = presentation(phase: .listening, feedback: nil, cardRemaining: cardRemaining)
+        }
         return state
     }
 
     public func speechFinished(at time: TimeInterval) -> PracticePresentation {
-        guard state.phase == .listening, let startedAt else { return state }
+        guard state.phase == .listening, let startedAt, let cardStartedAt else { return state }
         lastEventTime = max(lastEventTime, time)
-        let elapsed = time - startedAt - pauseAccumulated
-        guard elapsed <= configuration.roundDuration, state.cardRemaining > 0 else { return state }
+        let roundElapsed = time - startedAt - pauseAccumulated
+        let cardElapsed = time - cardStartedAt
+        guard roundElapsed <= configuration.roundDuration,
+              cardElapsed <= configuration.cardResponseTimeout else { return state }
         pendingSpeech = (token, index, currentAttemptKind, time)
         state = presentation(phase: .awaitingTranscript, feedback: nil, cardRemaining: state.cardRemaining)
         return state
     }
 
     public func transcript(_ value: String, at time: TimeInterval, token callbackToken: UUID? = nil, isFinal: Bool = true) -> PracticePresentation {
-        guard isFinal, let pending = pendingSpeech, callbackToken == nil || callbackToken == pending.token else { return state }
+        if !isFinal {
+            guard state.phase == .listening else { return state }
+            guard callbackToken == nil || callbackToken == token else { return state }
+            guard let startedAt, let cardStartedAt else { return state }
+            let roundElapsed = time - startedAt - pauseAccumulated
+            let cardElapsed = time - cardStartedAt
+            guard roundElapsed <= configuration.roundDuration,
+                  cardElapsed <= configuration.cardResponseTimeout else { return state }
+            // A matching partial is sufficient evidence that the learner has
+            // finished the current answer. Nonmatching partials remain
+            // provisional and wait for the final result or timeout.
+            guard matcher.accepts(value, for: prepared.words[index]) else { return state }
+            settleCorrect(kind: currentAttemptKind, reading: matcher.matchingReading(for: value, in: prepared.words[index]), at: time)
+            return state
+        }
+
+        guard let pending = pendingSpeech, callbackToken == nil || callbackToken == pending.token else { return state }
         lastEventTime = max(lastEventTime, time)
         guard time - pending.finishedAt <= configuration.transcriptGracePeriod else { return settlePendingAsGraceMiss() }
         pendingSpeech = nil
-        if matcher.accepts(value, for: prepared.words[pending.index]) { settleCorrect(kind: pending.kind, at: time) }
+        if let reading = matcher.matchingReading(for: value, in: prepared.words[pending.index]) { settleCorrect(kind: pending.kind, reading: reading, at: time) }
         else { settleMiss(kind: pending.kind, reason: .wrongAnswer, at: time) }
         return state
     }
@@ -114,21 +158,44 @@ public final class PracticeRoundEngine {
 
     public func stop() -> SessionResult { if result == nil { finalize(outcome: .stoppedEarly) }; return result! }
 
-    public func finishIfComplete() -> SessionResult? { if settled.count == prepared.actualTarget { finalize(outcome: right.count == prepared.actualTarget && attempts.filter { $0.kind == .first && $0.result == .correct }.count == prepared.actualTarget ? .perfect : .passed) }; return result }
+    public func finishIfComplete() -> SessionResult? {
+        guard settled.count == prepared.actualTarget else { return result }
+
+        let passed = right.count == prepared.actualTarget
+        let perfect = passed && attempts.filter {
+            $0.kind == .first && $0.result == .correct
+        }.count == prepared.actualTarget
+
+        let outcome: PracticeSessionOutcome = if perfect {
+            .perfect
+        } else if passed {
+            .passed
+        } else {
+            .completedNotPassed
+        }
+        finalize(outcome: outcome)
+        return result
+    }
 
     private func settlePendingAsGraceMiss() -> PracticePresentation { guard let pending = pendingSpeech else { return state }; pendingSpeech = nil; settleMiss(kind: pending.kind, reason: .unrecognizedAfterGrace, at: pending.finishedAt + configuration.transcriptGracePeriod); return state }
 
-    private func settleCorrect(kind: PracticeAttemptKind, at time: TimeInterval) {
+    private func settleCorrect(kind: PracticeAttemptKind, reading: String?, at time: TimeInterval) {
         let word = prepared.words[index]
         var attempt = PracticeAttempt(sessionID: prepared.sessionID, deck: prepared.deck, sourceWordID: word.sourceID, kind: kind, result: .correct, startedAt: time)
         attempt.speechFinishedAt = time; attempt.transcriptReceivedAt = time
         attempts.append(attempt); settled.insert(word.sourceID); right.insert(word.sourceID); currentCombo += 1; maxCombo = max(maxCombo, currentCombo)
         state = presentation(phase: .feedback, feedback: .correct, cardRemaining: 0)
         feedbackStartedAt = clock.now
+        playbackPending = true
         let cardIndex = index
         let cardToken = token
         beforePlayback?()
-        playback(word) { [weak self] in self?.advance(from: cardIndex, token: cardToken) }
+        playback(word, reading ?? matcher.defaultReading(for: word)) { [weak self] in
+            guard let self, self.index == cardIndex, self.token == cardToken, self.result == nil else { return }
+            self.playbackPending = false
+            self.feedbackStartedAt = self.clock.now
+            self.stateObserver?(self.state)
+        }
     }
 
     private func settleMiss(kind: PracticeAttemptKind, reason: PracticeMissReason, at time: TimeInterval) {
@@ -141,14 +208,26 @@ public final class PracticeRoundEngine {
         let cardIndex = index
         let cardToken = token
         feedbackStartedAt = clock.now
+        playbackPending = true
         beforePlayback?()
-        playback(word) { [weak self] in self?.advance(from: cardIndex, token: cardToken) }
+        playback(word, matcher.defaultReading(for: word)) { [weak self] in
+            guard let self, self.index == cardIndex, self.token == cardToken, self.result == nil else { return }
+            self.playbackPending = false
+            self.feedbackStartedAt = self.clock.now
+            self.stateObserver?(self.state)
+        }
     }
 
     private func advance(from cardIndex: Int, token callbackToken: UUID) {
         guard result == nil else { return }
         guard cardIndex == index, callbackToken == token else { return }
+        playbackPending = false
         feedbackStartedAt = nil
+
+        if let startedAt, clock.now - startedAt - pauseAccumulated >= configuration.roundDuration {
+            finalizeDeadline()
+            return
+        }
         if !initialPassComplete {
             if index + 1 < prepared.words.count {
                 index += 1

@@ -1,62 +1,166 @@
 import SwiftUI
 import Combine
+import JLPTData
 import JLPTDomain
 
+private struct PracticePreparationContainer: View {
+    @StateObject private var viewModel: PracticePreparationViewModel
+    let collectionTitle: String
+    let onPrepared: (PreparedRound) -> Void
+
+    init(publisher: AnyPublisher<PreparedRound, RepositoryError>, collectionTitle: String, onPrepared: @escaping (PreparedRound) -> Void) {
+        _viewModel = StateObject(wrappedValue: PracticePreparationViewModel(preparedRoundPublisher: publisher))
+        self.collectionTitle = collectionTitle
+        self.onPrepared = onPrepared
+    }
+
+    var body: some View {
+        PracticePreparationView(viewModel: viewModel, collectionTitle: collectionTitle) {
+            if let preparedRound = viewModel.preparedRound { onPrepared(preparedRound) }
+        }
+    }
+}
+
 struct PracticeFlowView: View {
-    @StateObject private var preparationViewModel: PracticePreparationViewModel
+    @State private var preparationPublisher: AnyPublisher<PreparedRound, RepositoryError>
+    @State private var preparationID = UUID()
     @State private var engine: PracticeRoundEngine?
     @State private var practiceViewModel: PracticeViewModel?
     @State private var result: SessionResult?
+    @State private var pendingSaveResult: SessionResult?
     @State private var saveMessage: String?
-    let save: (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError>
+    @State private var saving = false
 
-    init(preparationPublisher: AnyPublisher<PreparedRound, RepositoryError>, save: @escaping (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError> = { _, _, _, _ in Just(()).setFailureType(to: RepositoryError.self).eraseToAnyPublisher() }) {
-        _preparationViewModel = StateObject(wrappedValue: PracticePreparationViewModel(preparedRoundPublisher: preparationPublisher))
+    let deck: JLPTLevelIdentifier
+    let prepare: (JLPTLevelIdentifier, [String], Set<String>, Int?) -> AnyPublisher<PreparedRound, RepositoryError>
+    let save: (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError>
+    let onClose: () -> Void
+
+    init(
+        preparationPublisher: AnyPublisher<PreparedRound, RepositoryError>,
+        deck: JLPTLevelIdentifier = .n1,
+        prepare: @escaping (JLPTLevelIdentifier, [String], Set<String>, Int?) -> AnyPublisher<PreparedRound, RepositoryError> = { _, _, _, _ in Empty().eraseToAnyPublisher() },
+        save: @escaping (SessionResult, [String], [PracticeAttempt], PracticeTierProgress) -> AnyPublisher<Void, RepositoryError> = { _, _, _, _ in Just(()).setFailureType(to: RepositoryError.self).eraseToAnyPublisher() },
+        onClose: @escaping () -> Void = {}
+    ) {
+        _preparationPublisher = State(initialValue: preparationPublisher)
+        self.deck = deck
+        self.prepare = prepare
         self.save = save
+        self.onClose = onClose
     }
 
     var body: some View {
         Group {
             if let result {
-                PracticeResultView(result: result, saveMessage: saveMessage, onRetry: retrySave, onExit: {}, onClose: { self.result = nil; self.engine = nil; self.practiceViewModel = nil })
-            } else if let engine, let practiceViewModel {
-                PracticeView(viewModel: practiceViewModel, onStop: { finish(engine.stop(), engine: engine) }, onReport: {}, onResult: { finish($0, engine: engine) })
-            } else {
-                PracticePreparationView(viewModel: preparationViewModel) {
-                    guard let prepared = preparationViewModel.preparedRound else { return }
-                    let newEngine = PracticeRoundEngine(prepared: prepared, clock: SystemPracticeClock(), playback: { word, completion in
-                        PracticeSpeech.shared.speak(word.reading ?? word.writtenForm, completion: completion)
-                    })
-                    engine = newEngine
-                    practiceViewModel = PracticeViewModel(
-                        engine: newEngine,
-                        recognizer: ProcessInfo.processInfo.arguments.contains("-uiTestPractice") ? nil : SystemJapaneseSpeechRecognizer()
-                    )
+                PracticeResultView(result: result, onPrimary: { primaryAction(for: result) }, saveMessage: saveMessage, onRetry: retrySave, onExit: close, onClose: close)
+            } else if let pendingSaveResult {
+                if saving {
+                    ProgressView("Saving result…")
+                } else {
+                    PracticeResultView(result: pendingSaveResult, onPrimary: {}, saveMessage: saveMessage, onRetry: retrySave, onExit: close, onClose: close)
                 }
+            } else if let engine, let practiceViewModel {
+                PracticeView(viewModel: practiceViewModel, collectionTitle: collectionTitle, onStop: { finish(engine.stop(), engine: engine) }, onReport: {}, onResult: { finish($0, engine: engine) })
+            } else {
+                PracticePreparationContainer(publisher: preparationPublisher, collectionTitle: collectionTitle, onPrepared: beginPractice)
+                    .id(preparationID)
             }
         }
+        .navigationTitle(collectionTitle)
+    }
+
+    private var collectionTitle: String { "JLPT \(deck.rawValue)" }
+
+    private func beginPractice(_ prepared: PreparedRound) {
+        guard engine == nil else { return }
+        PracticeSpeech.shared.setDiagnosticRoundID(prepared.sessionID)
+        let newEngine = PracticeRoundEngine(prepared: prepared, clock: SystemPracticeClock(), pronunciation: { word, reading, completion in
+            if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") { return }
+            PracticeSpeech.shared.speak(reading.isEmpty ? (word.reading ?? word.writtenForm) : reading, completion: completion)
+        })
+        engine = newEngine
+        practiceViewModel = PracticeViewModel(engine: newEngine, recognizer: ProcessInfo.processInfo.arguments.contains("-uiTestPractice") ? nil : SystemJapaneseSpeechRecognizer())
     }
 
     private func finish(_ value: SessionResult, engine: PracticeRoundEngine) {
-        guard result == nil else { return }
-        result = value
+        guard result == nil, pendingSaveResult == nil else { return }
+        pendingSaveResult = value
+        saveMessage = nil
+        saveResult(value, engine: engine)
+    }
+
+    private func saveResult(_ value: SessionResult, engine: PracticeRoundEngine) {
+        saving = true
         save(value, engine.prepared.words.map(\.sourceID), engine.attempts, engine.progression)
             .receive(on: DispatchQueue.main)
             .sink(receiveCompletion: { completion in
-                if case .failure(let error) = completion { saveMessage = UserFacingError.message(for: error) }
+                saving = false
+                if case .failure(let error) = completion {
+                    saveMessage = UserFacingError.message(for: error)
+                } else {
+                    result = value
+                    pendingSaveResult = nil
+                }
             }, receiveValue: {})
             .store(in: &PracticeSpeech.cancellables)
     }
 
     private func retrySave() {
-        guard let result, let engine else { return }
+        guard let pendingSaveResult, let engine else { return }
         saveMessage = nil
-        save(result, engine.prepared.words.map(\.sourceID), engine.attempts, engine.progression)
-            .receive(on: DispatchQueue.main)
-            .sink(receiveCompletion: { completion in
-                if case .failure(let error) = completion { saveMessage = UserFacingError.message(for: error) }
-            }, receiveValue: {})
-            .store(in: &PracticeSpeech.cancellables)
+        saveResult(pendingSaveResult, engine: engine)
+    }
+
+    private func primaryAction(for value: SessionResult) {
+        guard let engine else { return }
+        let missed = missedSourceIDs(in: engine.attempts)
+        let preferred = value.outcome == .perfect || value.outcome == .passed ? missed : missed
+        let excluded = value.outcome == .perfect ? Set(engine.prepared.words.map(\.sourceID)) : []
+        let nextTier = value.outcome == .perfect || value.outcome == .passed ? min(13, value.tier + 1) : value.tier
+        beginNewRound(preferred: preferred, excluded: excluded, tier: nextTier)
+    }
+
+    private func missedSourceIDs(in attempts: [PracticeAttempt]) -> [String] {
+        var ids: [String] = []
+        for attempt in attempts where attempt.result == .missed {
+            guard !ids.contains(attempt.sourceWordID) else { continue }
+            ids.append(attempt.sourceWordID)
+        }
+        return ids
+    }
+
+    private func beginNewRound(preferred: [String], excluded: Set<String>, tier: Int) {
+        let release = { [self] in
+            self.engine = nil
+            self.practiceViewModel = nil
+            self.result = nil
+            self.pendingSaveResult = nil
+            self.saveMessage = nil
+            self.saving = false
+            self.preparationPublisher = self.prepare(self.deck, preferred, excluded, tier)
+            self.preparationID = UUID()
+        }
+        if let practiceViewModel {
+            practiceViewModel.endCapture(completion: release)
+        } else {
+            release()
+        }
+    }
+
+    private func close() {
+        let release = { [self] in
+            self.engine = nil
+            self.practiceViewModel = nil
+            self.result = nil
+            self.pendingSaveResult = nil
+            self.onClose()
+        }
+        if let practiceViewModel {
+            practiceViewModel.endCapture(completion: release)
+        } else {
+            release()
+        }
     }
 }
 
@@ -69,7 +173,6 @@ private final class PracticeSpeech {
     static var cancellables = Set<AnyCancellable>()
     private let playback = SystemJapaneseSpeechPlayback()
 
-    func speak(_ text: String, completion: @escaping () -> Void) {
-        playback.speak(text, completion: completion)
-    }
+    func setDiagnosticRoundID(_ roundID: UUID) { playback.setDiagnosticRoundID(roundID) }
+    func speak(_ text: String, completion: @escaping () -> Void) { playback.speak(text, completion: completion) }
 }

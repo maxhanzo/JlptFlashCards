@@ -61,6 +61,8 @@ public final class DeckPracticeProgressRecord {
 @available(macOS 14, iOS 17, *)
 public final class SwiftDataPracticeRepository: PracticeHistoryRepository, DeckPracticeProgressRepository {
     private let context: ModelContext
+    // ModelContext is created on the main actor; serialize all access on that queue.
+    private let writeQueue = DispatchQueue.main
     public init(container: ModelContainer) { context = ModelContext(container) }
 
     public static func makeContainer(inMemory: Bool = false) throws -> ModelContainer {
@@ -94,7 +96,9 @@ public final class SwiftDataPracticeRepository: PracticeHistoryRepository, DeckP
             }
             let existingProgress = try self.context.fetch(FetchDescriptor<DeckPracticeProgressRecord>()).first { $0.deck == progression.deck.rawValue }
             let progress = existingProgress ?? DeckPracticeProgressRecord(deck: progression.deck)
-            progress.currentTier = progression.currentTier; progress.passedTiers = Array(progression.passedTiers); progress.bestMaxCombo = max(progress.bestMaxCombo, progression.bestMaxCombo)
+            progress.currentTier = max(progress.currentTier, progression.currentTier)
+            progress.passedTiers = Array(Set(progress.passedTiers).union(progression.passedTiers)).sorted()
+            progress.bestMaxCombo = max(progress.bestMaxCombo, progression.bestMaxCombo)
             if existingProgress == nil { self.context.insert(progress) }
             try self.context.save()
         }
@@ -112,10 +116,15 @@ public final class SwiftDataPracticeRepository: PracticeHistoryRepository, DeckP
     }
 
     private func publisher<T>(_ work: @escaping () throws -> T) -> AnyPublisher<T, RepositoryError> {
-        Deferred { Future { promise in
-            do { promise(.success(try work())) }
-            catch let error as RepositoryError { promise(.failure(error)) }
-            catch { promise(.failure(.persistence(error.localizedDescription))) }
-        }}.eraseToAnyPublisher()
+        Deferred { [writeQueue] in
+            Future { promise in
+                writeQueue.async {
+                    do { promise(.success(try work())) }
+                    catch is CancellationError { promise(.failure(.cancelled)) }
+                    catch let error as RepositoryError { promise(.failure(error)) }
+                    catch { promise(.failure(.persistence(error.localizedDescription))) }
+                }
+            }
+        }.eraseToAnyPublisher()
     }
 }
