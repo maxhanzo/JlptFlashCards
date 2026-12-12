@@ -1,15 +1,18 @@
 # Round Engine Contract
 
 The `JLPTDomain` engine is pure and imports no SwiftUI, SwiftData, Speech, AVFAudio, or DTOs.
-It receives a prepared round, configuration, monotonic `PracticeClock`, deterministic selector,
+It receives a prepared round, configuration, monotonic `PracticeClock`, priority-aware randomized selector,
 `AnswerMatcher`, and adapter events. The app ViewModel projects engine state into ViewState.
 
 ## Events
 
 - `start`: only after the first card is visible and readiness is true; starts round/card clocks.
 - `speechFinished(token, at)`: marks a candidate attempt as awaiting a final transcript.
-- `transcript(token, candidate, at, isFinal)`: evaluates only its token; only one final result
-  can settle it.
+- `transcript(token, candidate, at, isFinal)`: evaluates only its token. Partial candidates are
+  provisional and never settle a card. A complete finalized nonmatch clears the reserved speech
+  token and returns to the same listening window; only a complete match settles the attempt.
+  Cumulative alternatives are evaluated as independent complete candidates, and only one final
+  result can settle the attempt.
 - `cardTimeout(token)`: healthy silence; first attempt queues retry, retry settles needs-practice.
 - `recognitionInterrupted` / `recognitionReady`: pause/resume both clocks with all state intact.
 - `playbackFinished`, `pauseForReport`, `resumeFromReport`, `stop`, `roundTimeout`, and

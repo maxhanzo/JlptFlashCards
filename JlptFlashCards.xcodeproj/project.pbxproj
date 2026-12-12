@@ -39,9 +39,22 @@
 		1CF495DD30CA96100049C1FE /* JapaneseSpeechPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JapaneseSpeechPlayback.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1C96EDF030CCE76F00FF22FD /* Exceptions for "JlptFlashCards" folder in "JlptFlashCards" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 1CF494AB30CA3D7A0049C1FE /* JlptFlashCards */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		1CF494AE30CA3D7A0049C1FE /* JlptFlashCards */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1C96EDF030CCE76F00FF22FD /* Exceptions for "JlptFlashCards" folder in "JlptFlashCards" target */,
+			);
 			path = JlptFlashCards;
 			sourceTree = "<group>";
 		};
@@ -422,6 +435,8 @@
 				DEVELOPMENT_TEAM = 628CH5N6UW;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JlptFlashCards/Info.plist;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "DEBUG pronunciation practice connects to the Fujie recognition service running on this Mac.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "JLPT Flash Cards uses the microphone to listen for your spoken Japanese answers.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "JLPT Flash Cards uses speech recognition to evaluate your spoken Japanese answers.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -456,6 +471,8 @@
 				DEVELOPMENT_TEAM = 628CH5N6UW;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = JlptFlashCards/Info.plist;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "DEBUG pronunciation practice connects to the Fujie recognition service running on this Mac.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "JLPT Flash Cards uses the microphone to listen for your spoken Japanese answers.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "JLPT Flash Cards uses speech recognition to evaluate your spoken Japanese answers.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

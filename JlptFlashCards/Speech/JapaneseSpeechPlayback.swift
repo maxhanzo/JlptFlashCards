@@ -10,6 +10,55 @@ protocol JapaneseSpeechPlayback: AnyObject {
     func stop()
 }
 
+final class PracticeFeedbackAudio: NSObject, AVAudioPlayerDelegate {
+    private let audioCoordinator = PracticeAudioSessionCoordinator.shared
+    private var player: AVAudioPlayer?
+    private var completion: (() -> Void)?
+
+    func play(named resourceName: String, completion: @escaping () -> Void) {
+        finish()
+        guard let url = resourceURL(named: resourceName) else {
+            completion()
+            return
+        }
+
+        do {
+            try audioCoordinator.sync {
+                try audioCoordinator.session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try audioCoordinator.session.setActive(true, options: .notifyOthersOnDeactivation)
+            }
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.delegate = self
+            self.player = player
+            self.completion = completion
+            if !player.play() {
+                finish()
+            }
+        } catch {
+            completion()
+        }
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        finish()
+    }
+
+    private func finish() {
+        player?.stop()
+        player = nil
+        let completion = self.completion
+        self.completion = nil
+        completion?()
+    }
+
+    private func resourceURL(named resourceName: String) -> URL? {
+        let bundle = Bundle.main
+        return bundle.url(forResource: resourceName, withExtension: "mp3", subdirectory: "Resources/Audio")
+            ?? bundle.url(forResource: resourceName, withExtension: "mp3", subdirectory: "Audio")
+            ?? bundle.url(forResource: resourceName, withExtension: "mp3")
+    }
+}
+
 final class PracticeAudioSessionCoordinator {
     static let shared = PracticeAudioSessionCoordinator()
 
@@ -96,7 +145,10 @@ final class SystemJapaneseSpeechPlayback: NSObject, JapaneseSpeechPlayback, AVSp
         let voice = AVSpeechSynthesisVoice(language: "ja-JP")
         let activationError = audioCoordinator.sync { () -> Error? in
             do {
-                try audioSession.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers, .defaultToSpeaker])
+                // `.playback` already routes to the device's normal output.
+                // `.defaultToSpeaker` is only valid for play-and-record
+                // sessions and causes AVAudioSession activation to fail.
+                try audioSession.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
                 try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
                 routeNormalPhoneOutputIfNeeded()
                 debugLog("t=\(uptime()) round=\(diagnosticRoundID?.uuidString ?? "none") audio-session playback-active generation=\(generation) route=\(routeSummary()) category=\(audioSession.category.rawValue) mode=\(audioSession.mode.rawValue)")
@@ -114,6 +166,7 @@ final class SystemJapaneseSpeechPlayback: NSObject, JapaneseSpeechPlayback, AVSp
 
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 0.85)
         utterance.volume = 1
         synthesizer.speak(utterance)
     }

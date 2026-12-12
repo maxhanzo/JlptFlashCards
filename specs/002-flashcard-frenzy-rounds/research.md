@@ -4,15 +4,23 @@
 
 ### Speech and pronunciation
 
-Use `SFSpeechRecognizer(locale: Locale(identifier: "ja-JP"))` with an injectable adapter,
-`SFSpeechAudioBufferRecognitionRequest`, authorization, `isAvailable`, and
-`supportsOnDeviceRecognition`. Prefer `requiresOnDeviceRecognition = true` when supported.
-Use `AVSpeechSynthesizer` and a `ja-JP` voice for feedback pronunciation; use `AVAudioSession`
-for record/playback and explicit deactivation.
+The DEBUG prototype uses Fujie Lab's `Speech2TextCascadeOffline` through a small Mac LAN
+service. The service loads the exact gated model
+`fujielab/icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond`
+with the locally authenticated Hugging Face account, receives one completed WAV per attempt,
+and returns `result.kana`. The phone keeps the card's expected readings and performs grading;
+expected answers are never sent to the service. The local Fujie source ZIP and downloaded model
+weights remain outside git, as do credentials.
 
-V1 unavailable-on-device policy: explain that Japanese on-device recognition is unavailable and
-offer Retry or Exit. Do not silently fall back to network recognition and do not score an
-attempt. This policy is consistent across plan, contracts, and quickstart.
+The app selects this path in DEBUG with `FUJIE_ASR_RECOGNIZER=fujie` and
+`FUJIE_ASR_URL`. It captures audio on the phone, detects the end of an utterance, and sends the
+completed attempt to the Mac. Returned kana is normalized to hiragana before display and
+matching. The existing Apple Speech adapter remains available as a fallback/default path, but it
+does not guarantee independent kana output and is not the evidence source for the Fujie DEBUG
+claims. Native iPhone model conversion is deferred until live accuracy and latency are measured.
+
+Feedback continues to use the existing playback adapter and `AVAudioSession`; Fujie capture is
+suspended during playback and feedback hold.
 
 ### Timing policy
 
@@ -47,7 +55,9 @@ answer if that timestamp is before both the card and round deadlines, even if th
 transcript arrives later.
 
 After speech finishes, the engine enters `awaitingTranscript`, reserves the token, and allows
-one final transcript for up to 2.0 seconds from speech finish. At the round deadline, elapsed
+one final transcript for up to 2.0 seconds from speech finish. A complete finalized nonmatch is
+not a miss: the reservation is released and the same card remains listening until its original
+eight-second deadline. At the round deadline, elapsed
 time is frozen at exactly 120 seconds and the round closes to new answers, but the reserved
 token may settle once during its remaining grace period. The result finalizes when that
 transcript arrives or when grace expires. No subsequent card starts while the token is reserved.
@@ -96,6 +106,47 @@ same finalization uses the same IDs and cannot duplicate attempts or progression
 - Treating recognition failure as silence violates the no-miss interruption rule.
 - Finalizing immediately on a late-result boundary risks scoring a stale transcript on the next
   card; the reserved token and grace period prevent that race.
+
+### Recognition findings
+
+Occasional `うう` or unrelated Heard values are consistent with the recognizer producing a
+best-effort result for a short, quiet, noisy, or trailing-silence segment; the current DEBUG
+boundary has no confidence threshold that can prove such a result is meaningful. Early finalized
+nonmatches remain listening until the original deadline. A delayed result from an old attempt was
+also able to overwrite the diagnostic Heard field; the app now guards that field with the active
+attempt token, so stale results cannot alter the next card.
+
+### Matching findings
+
+The matcher now splits accepted readings on Japanese comma, ASCII semicolon, and full-width
+semicolon; removes explanatory parenthetical text for comparison; strips edge `～`/`〜`/`~`
+placeholders; normalizes katakana to hiragana; and expands `ー` according to the preceding kana's
+vowel row. For example, `すくう（みずを〜）` accepts `すくう`, `やはり; やっぱり` accepts
+either reading, and `〜区` accepts `く` or `ク`. Small `っ`, voicing, and other meaningful
+differences remain significant.
+
+### Selection and feedback findings
+
+History priority is preserved, but words are shuffled within the difficult, unseen, and fallback
+selection buckets. This prevents kana-ordered decks from producing long runs beginning with あ
+without changing retry priority or allowing duplicate initial source IDs. DEBUG feedback uses the
+bundled RightAnswer/WrongYellow/WrongRed audio; correct feedback does not read the result, while
+first and second misses read all listed readings after their audio cue. The display timer is
+held during feedback and the synthesis rate is slower than the default.
+
+### Verification record — 2026-12-12
+
+- Automated: the affected Xcode build succeeded, all 27 available tests passed after the matcher
+  and stale-diagnostic fixes, and the DEBUG app launched on the active physical iPhone target.
+- Physical iPhone: the reported device checks covered normal Fujie answers, retry behavior,
+  feedback audio, consecutive rounds, and representative parenthetical/multiple-reading cases.
+  These observations support the prototype behavior but are not a formal latency or exhaustive
+  acceptance matrix.
+- Recorded files: the local recording harness exists and produces expected/actual/normalized/match
+  rows, but a retained labeled-recording report is not present in the current evidence. Recorded
+  file verification therefore remains open rather than being marked complete.
+- Native on-device inference, formal speech-finish-to-feedback latency measurements, and exhaustive
+  physical scenarios remain follow-up work.
 
 ## Product tuning after device testing
 

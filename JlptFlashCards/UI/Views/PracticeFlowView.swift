@@ -75,12 +75,37 @@ struct PracticeFlowView: View {
     private func beginPractice(_ prepared: PreparedRound) {
         guard engine == nil else { return }
         PracticeSpeech.shared.setDiagnosticRoundID(prepared.sessionID)
-        let newEngine = PracticeRoundEngine(prepared: prepared, clock: SystemPracticeClock(), pronunciation: { word, reading, completion in
-            if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") { return }
-            PracticeSpeech.shared.speak(reading.isEmpty ? (word.reading ?? word.writtenForm) : reading, completion: completion)
-        })
+        let feedbackDuration = ProcessInfo.processInfo.arguments.contains("-uiTestPractice") ? 1.0 : 0.2
+        let newEngine = PracticeRoundEngine(
+            prepared: prepared,
+            configuration: PracticeConfiguration(feedbackDuration: feedbackDuration),
+            clock: SystemPracticeClock(),
+            pronunciation: { word, reading, completion in
+                if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") { return }
+                PracticeSpeech.shared.speak(reading.isEmpty ? (word.reading ?? word.writtenForm) : reading, completion: completion)
+            },
+            feedbackPlayback: { _, reading, feedback, completion in
+                if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") {
+                    completion()
+                    return
+                }
+                PracticeSpeech.shared.playFeedback(reading: reading, feedback: feedback, completion: completion)
+            })
         engine = newEngine
-        practiceViewModel = PracticeViewModel(engine: newEngine, recognizer: ProcessInfo.processInfo.arguments.contains("-uiTestPractice") ? nil : SystemJapaneseSpeechRecognizer())
+        practiceViewModel = PracticeViewModel(
+            engine: newEngine,
+            recognizer: makeSpeechRecognizer()
+        )
+    }
+
+    private func makeSpeechRecognizer() -> JapaneseSpeechRecognizer? {
+        if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") { return nil }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["FUJIE_ASR_RECOGNIZER"] == "fujie" {
+            return FujieJapaneseSpeechRecognizer()
+        }
+        #endif
+        return SystemJapaneseSpeechRecognizer()
     }
 
     private func finish(_ value: SessionResult, engine: PracticeRoundEngine) {
@@ -172,7 +197,31 @@ private final class PracticeSpeech {
     static let shared = PracticeSpeech()
     static var cancellables = Set<AnyCancellable>()
     private let playback = SystemJapaneseSpeechPlayback()
+    private let feedbackAudio = PracticeFeedbackAudio()
 
     func setDiagnosticRoundID(_ roundID: UUID) { playback.setDiagnosticRoundID(roundID) }
     func speak(_ text: String, completion: @escaping () -> Void) { playback.speak(text, completion: completion) }
+
+    func playFeedback(reading: String, feedback: PracticePresentation.Feedback, completion: @escaping () -> Void) {
+        let soundName: String
+        switch feedback {
+        case .correct:
+            soundName = "RightAnswer"
+        case .firstMiss:
+            soundName = "WrongYellow"
+        case .secondMiss:
+            soundName = "WrongRed"
+        }
+        feedbackAudio.play(named: soundName) { [weak self] in
+            guard let self else {
+                completion()
+                return
+            }
+            if feedback == .correct {
+                completion()
+            } else {
+                self.speak(reading, completion: completion)
+            }
+        }
+    }
 }

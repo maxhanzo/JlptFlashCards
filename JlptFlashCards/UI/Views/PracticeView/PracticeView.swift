@@ -38,6 +38,9 @@ struct PracticeView: View {
                                 if let reading = word.reading { Text(reading).font(.title3) }
                                 Text(word.writtenForm).font(.largeTitle)
                                 Text(word.englishMeaning).font(.title3)
+                                #if DEBUG
+                                diagnosticFeedbackDetails
+                                #endif
                             } else {
                                 Text(word.englishMeaning).font(.largeTitle)
                             }
@@ -67,9 +70,15 @@ struct PracticeView: View {
                                 Text("Listening…")
                             }
                             .accessibilityLabel("Listening, microphone level \(Int(viewModel.inputLevel * 100)) percent")
+                            #if DEBUG
+                            diagnosticHeardLabel
+                            #endif
                         case .starting:
                             Text("Starting microphone…")
                                 .foregroundStyle(.secondary)
+                            #if DEBUG
+                            diagnosticHeardLabel
+                            #endif
                         case .interrupted:
                             Text("Microphone interrupted")
                                 .foregroundStyle(.red)
@@ -118,4 +127,28 @@ struct PracticeView: View {
     private func cardColor(_ feedback: PracticePresentation.Feedback?) -> Color {
         switch feedback { case .correct?: return .green.opacity(0.2); case .firstMiss?: return .yellow.opacity(0.25); case .secondMiss?: return .red.opacity(0.2); default: return .white }
     }
+
+    #if DEBUG
+    private var diagnosticHeardLabel: some View {
+        Text("Heard: \(viewModel.speechDiagnostic.heard)")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+    }
+
+    private var diagnosticFeedbackDetails: some View {
+        let evaluated = viewModel.speechDiagnostic.evaluated ?? "—"
+        let expected = viewModel.speechDiagnostic.expected ?? "—"
+        let decision = viewModel.speechDiagnostic.decision ?? "—"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Heard: \(viewModel.speechDiagnostic.heard)")
+            Text("Evaluated: \(evaluated)")
+            Text("Expected: \(expected)")
+            Text("Decision: \(decision)")
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+    #endif
 }

@@ -35,7 +35,7 @@ depend on.
 - [ ] T004 Define the practice domain value types and enums in `JLPTCore/Sources/JLPTDomain/Models/PracticeModels.swift`, including the `PracticeConfiguration` fields and constraints from `data-model.md` (`PracticeConfiguration.tierTargets`, `PracticeConfiguration.cardResponseTimeout`, `PracticeConfiguration.roundDuration`, `PracticeConfiguration.transcriptGracePeriod`, and `PracticeConfiguration.feedbackDuration`).
 - [ ] T005 [P] Define prepared-round, tier-progress, card-attempt, word-outcome, and session-result types in `JLPTCore/Sources/JLPTDomain/Models/PracticeModels.swift`, citing `data-model.md` fields `PreparedRound.actualTarget`, `RoundState.progressSettledCount`, `CardAttempt.kind`, `CardAttempt.missReason`, `WordOutcome`, and `SessionResult.outcome`.
 - [ ] T006 [P] Define narrow practice-history and deck-progression repository contracts in `JLPTCore/Sources/JLPTDomain/Protocols/PracticeRepositoryProtocols.swift` using `AnyPublisher<Output, RepositoryError>` for history, scored-attempt recording, idempotent finalization, correction, and per-deck progress reads.
-- [ ] T007 Implement a controllable monotonic `PracticeClock` abstraction and deterministic word-selector/answer-matcher contracts in `JLPTCore/Sources/JLPTDomain/Protocols/PracticeRoundProtocols.swift`; keep all types independent of SwiftUI, Speech, AVFAudio, SwiftData, and DTOs.
+- [ ] T007 Implement a controllable monotonic `PracticeClock` abstraction and priority-aware randomized word-selector/answer-matcher contracts in `JLPTCore/Sources/JLPTDomain/Protocols/PracticeRoundProtocols.swift`; keep all types independent of SwiftUI, Speech, AVFAudio, SwiftData, and DTOs.
 - [ ] T008 [P] Add SwiftData persistence models for session, attempt, correction, and deck progression in `JLPTCore/Sources/JLPTData/LocalStore/PracticePersistenceModels.swift`, citing `data-model.md` fields `PracticeSessionRecord.finalizationStatus`, `PracticeAttemptRecord.kind`, `PracticeAttemptRecord.missReason`, `RecognitionCorrectionRecord.correctionVersion`, and `DeckPracticeProgressRecord.lastSuccessfulFinalizationID`.
 - [ ] T009 Implement the JLPTData practice-history repository and serialized/idempotent write boundary in `JLPTCore/Sources/JLPTData/Repositories/Local/PracticeRepositories.swift`; map persistence failures to `RepositoryError.persistence`, cancellation to `.cancelled`, preserve causes for diagnostics, and never store audio, transcripts, or recognized strings.
 - [ ] T010 [P] Add foundational repository contract tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRepositoryContractTests.swift` for scored first/retry events, unattempted selected IDs, cancellation, and retryable persistence failures.
@@ -48,7 +48,7 @@ without any screen or live speech service.
 
 ## Phase 3: User Story 1 — Prepare a practice round (Priority: P1) 🎯 MVP
 
-**Goal**: Prepare a deterministic round from a ready saved deck, using the selected deck’s
+**Goal**: Prepare a priority-aware randomized round from a ready saved deck, using the selected deck’s
 current tier and history, while leaving the first card visible but inactive until Start.
 
 **Independent Test**: Given a ready saved deck, prepare a round and verify loading, selected
@@ -61,7 +61,7 @@ distinct words, actual target, per-deck tier, tunable configuration, and idle fi
 
 ### Implementation for User Story 1
 
-- [ ] T014 [US1] Implement deterministic history-aware selection in `JLPTCore/Sources/JLPTDomain/UseCases/PrepareRoundUseCase.swift`, citing `data-model.md` fields `PreparedRound.selectedWords`, `PreparedRound.configuredTarget`, `PreparedRound.actualTarget`, and `PreparedRound.historySnapshot`; never duplicate a source ID in the initial pass.
+- [ ] T014 [US1] Implement history-aware selection with randomized ordering within priority buckets in `JLPTCore/Sources/JLPTDomain/UseCases/PrepareRoundUseCase.swift`, citing `data-model.md` fields `PreparedRound.selectedWords`, `PreparedRound.configuredTarget`, `PreparedRound.actualTarget`, and `PreparedRound.historySnapshot`; never duplicate a source ID in the initial pass.
 - [ ] T015 [US1] Implement per-deck tier progression reads and tunable target lookup in `JLPTCore/Sources/JLPTDomain/UseCases/PrepareRoundUseCase.swift`, citing `data-model.md` fields `PracticeTierProgress.deck`, `PracticeTierProgress.currentTier`, and `PracticeConfiguration.tierTargets`.
 - [ ] T016 [US1] Implement the preparation ViewModel in `UI/Views/PracticePreparationView/PracticePreparationViewModel.swift` with `@Published private(set) ViewState<PracticePresentation>`, main-actor state updates, cancellation ownership, and a single Start request published only after preparation succeeds.
 - [ ] T017 [US1] Implement the preparation screen in `UI/Views/PracticePreparationView/PracticePreparationView.swift` to show loading, selected deck/tier, the first English prompt, inactive microphone Start control, and user-safe unavailable/error messages without choosing routes.
@@ -95,8 +95,8 @@ correct answers, first/retry misses, progress, combo, stale callbacks, and both 
 - [ ] T026 [US2] Implement Start/listening/card-timeout transitions in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `CardAttempt.kind`, `CardAttempt.result`, `CardAttempt.missReason`, and `WordOutcome.firstMissPendingRetry`; healthy silence creates a scored timeout, while service interruption creates no miss.
 - [ ] T027 [US2] Implement the deadline/late-transcript policy in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`: accept speech finished before both deadlines, reserve its token for two seconds from speech finish, freeze elapsed time at 120 seconds, close to new answers, allow one settlement during grace, and finalize on transcript or grace expiry with duplicate/stale callbacks ignored.
 - [ ] T028 [US2] Implement answer matching and correction transitions in `JLPTCore/Sources/JLPTDomain/UseCases/PracticeRoundEngine.swift`, citing `data-model.md` fields `RecognitionCorrectionRecord.correctionVersion`, `SessionResult.numberOfRightAnswers`, and `RoundState.currentCombo`; apply “I said this” once and consistently update outcome, pending retry, combo, progress, and result.
-- [ ] T029 [US2] Implement injectable speech capture in `App/Speech/JapaneseSpeechRecognizer.swift` using `SFSpeechRecognizer` with `ja-JP`, readiness/availability states, speech-finished timestamps, final transcript events, interruption events, and no audio/transcript logging.
-- [ ] T030 [US2] Implement injectable Japanese playback and audio-session ownership in `App/Speech/JapaneseSpeechPlayback.swift` and `App/Speech/PracticeAudioSession.swift`; suspend recognition during pronunciation, request one playback per miss, and release capture/playback on feedback completion, interruption, stop, Report pause, or teardown.
+- [ ] T029 [US2] Implement injectable speech capture in `JlptFlashCards/Speech/JapaneseSpeechRecognizer.swift` and the DEBUG Fujie adapter in `JlptFlashCards/Speech/FujieJapaneseSpeechRecognizer.swift`; the Fujie path returns `result.kana` from the Mac service while the Apple Speech path remains a fallback, with no audio/transcript logging.
+- [ ] T030 [US2] Implement injectable Japanese playback and audio-session ownership in `JlptFlashCards/Speech/JapaneseSpeechPlayback.swift`; suspend recognition during pronunciation, request one playback per scored attempt according to the feedback policy, and release capture/playback on feedback completion, interruption, stop, Report pause, or teardown.
 - [ ] T031 [US2] Implement the v1 unavailable-on-device state in `UI/Extensions/UserFacingError.swift` and the practice ViewModel: explain unavailability and offer Retry or Exit without scoring or converting it to healthy silence.
 - [ ] T032 [US2] Implement `UI/Views/PracticeView/PracticeViewModel.swift` to bridge engine state/events, own timers/subscriptions/audio lifecycle, publish `ViewState<PracticePresentation>` on the main actor, and keep Report pause/resume on the same card and remaining times.
 - [ ] T033 [US2] Implement `UI/Views/PracticeView/PracticeView.swift` with top settled-progress/active-time indicators, central English/green/yellow/red card states, reading/meaning feedback, listening dots, microphone state, Stop, and Report actions; views forward interactions only.
@@ -189,7 +189,7 @@ can consume the records without requiring its Report UI to exist.
 
 ### Incremental delivery
 
-1. Add deterministic preparation and selection.
+1. Add priority-aware randomized preparation and selection.
 2. Add simulated hands-free engine and scoring.
 3. Add live Japanese speech/playback adapters and lifecycle handling.
 4. Add SwiftData finalization, corrections, and tier progression.
@@ -274,3 +274,54 @@ details above; they reuse the existing prepared-round, retry-queue, and persiste
 - [X] T071 Make Stop/Close teardown completion-owned: retain the recognizer through serialized
   cleanup, wait for the prior capture to release before preparing the next round, add pending-
   teardown coverage, and log capture owner/token mismatches without audio or transcript data.
+- [X] T072 [US2] Preserve the eight-second attempt after finalized nonmatches: evaluate only
+  complete candidates, handle cumulative recognition alternatives, support `〜` placeholder
+  stripping and kana-only null-reading fallback, and add regressions for wrong-then-correct
+  speech, cumulative transcripts, the `あし`/`あした` prefix case, and duplicate callbacks.
+- [X] T073 [US2] Add a temporary DEBUG-only, in-memory speech diagnostic to the practice screen:
+  preserve raw partial/final transcript text through feedback, expose evaluated/expected/
+  decision values from the existing grading result, clear it per attempt, and verify timeout
+  transition coverage without logging or persisting transcript data.
+- [X] T074 [US2] Implement independent recognition-reading evaluation and card-specific matching:
+  keep kanji-only results unresolved, use independent kana alternatives for 秋/青い, normalize
+  katakana, support the entry-specific あぁ/ああ alias with canonical ああ playback, and preserve
+  the original window for あした→あし self-correction. Add invariance, unresolved-kanji, alias,
+  and production-boundary regression coverage. Physical scenarios 23 and 25 remain pending.
+- [X] T075 [US2] Close the production utterance handoff for partial-only recognition: detect a
+  stable candidate after audio silence, reserve the attempt with its monotonic speech-finish time,
+  deliver the completed candidate through the existing coordinator/grace path, ignore duplicate or
+  stale callbacks, and retain the partial-prefix guard. Add an あちら coordinator regression that
+  exercises completion before timeout and verifies one green result and one pronunciation. Physical
+  iPhone verification remains pending.
+
+### Documentation reconciliation — 2026-12-12
+
+The following status is authoritative for the current DEBUG prototype. Earlier generated tasks
+that say “deterministic” or refer to `App/Speech` are superseded by the implementation paths and
+decisions recorded in `spec.md`, `plan.md`, and `research.md`.
+
+- [X] T076 Record the exact Fujie source/model/runtime boundary: local Fujie source, gated
+  Hugging Face model loaded with `Speech2TextCascadeOffline.from_pretrained(...)` on the Mac,
+  `result.kana` returned to the phone, and credentials/weights excluded from git.
+- [X] T077 Add and verify matcher regressions for katakana, long-vowel `ー`, parenthetical
+  annotations, `、`/`;`/`；` alternatives, `〜区`, `すくう（みずを〜）`, and
+  `やはり; やっぱり`; preserve small `っ`, voicing, and exact whole-word matching.
+- [X] T078 Add and verify DEBUG deck-bucket shuffling, stale-Heard token protection, bundled
+  RightAnswer/WrongYellow/WrongRed feedback, all-reading miss playback, timer freeze during
+  feedback, and slower synthesis.
+- [ ] T079 Run the labeled recording harness and retain its expected/actual/normalized/match row
+  report in the handoff. The harness exists, but a verified report is not present in the current
+  evidence.
+- [ ] T080 Complete the physical-iPhone acceptance matrix and record speech-finish-to-visible-
+  feedback latency, false misses, timeout, retry, consecutive-round, and audibility results
+  separately from recorded-file results.
+- [ ] T081 Investigate native iPhone model conversion after live accuracy and latency evidence;
+  this is explicitly deferred by the current research prototype.
+
+### Current verification status
+
+Implementation-backed automated verification includes a successful affected build and 27 passing
+tests. The DEBUG app was launched on the active physical iPhone, and user-reported device checks
+covered normal answers, retries, feedback audio, consecutive rounds, and representative
+multiple-reading cards. Formal latency measurements, exhaustive physical coverage, and a retained
+recorded-file report remain open.

@@ -13,6 +13,15 @@ enum PracticeCaptureState: Equatable {
     case unavailable
 }
 
+#if DEBUG
+struct PracticeSpeechDiagnostic: Equatable {
+    var heard: String = "Waiting for transcript…"
+    var evaluated: String?
+    var expected: String?
+    var decision: String?
+}
+#endif
+
 protocol PracticeTimerScheduler {
     func schedule(interval: TimeInterval, tick: @escaping () -> Void) -> AnyCancellable
 }
@@ -53,6 +62,12 @@ final class PracticeViewModel: ObservableObject {
     private var speechReady = true
     private let recognitionStartGate = RecognitionStartGate()
     private var activeRecognitionToken: UUID?
+    #if DEBUG
+    @Published private(set) var speechDiagnostic = PracticeSpeechDiagnostic()
+    private var diagnosticAttemptToken: UUID?
+    private var latestDiagnosticTranscript: String?
+    private var latestDiagnosticTranscriptWasFinal = false
+    #endif
     #if DEBUG
     private let logger = Logger(subsystem: "com.uedasoft.JlptFlashCards", category: "practice-view-model")
     private var timerGeneration = 0
@@ -95,6 +110,9 @@ final class PracticeViewModel: ObservableObject {
         }
         captureState = .starting
         state = .loaded(engine.start())
+        #if DEBUG
+        resetSpeechDiagnostic(for: engine.currentAttemptToken)
+        #endif
         startRecognition()
         startTimer()
     }
@@ -146,11 +164,29 @@ final class PracticeViewModel: ObservableObject {
             transcript: { [weak self] token, text, time, isFinal in
                 Task { @MainActor in
                     guard let self else { return }
+                    #if DEBUG
+                    self.recordDiagnosticTranscript(text, for: token, isFinal: isFinal)
+                    #endif
                     let before = self.engine.state
                     let attemptCount = self.engine.attempts.count
                     let next = self.engine.transcript(text, at: time, token: token, isFinal: isFinal)
                     self.debugLog("t=\(time) recognition-candidate token=\(token.uuidString) final=\(isFinal) candidateLength=\(text.count) before=\(String(describing: before.phase)) after=\(String(describing: next.phase)) attemptsDelta=\(self.engine.attempts.count - attemptCount)")
+                    // Fujie owns one completed utterance at a time and stops
+                    // its audio tap before returning the result. A mismatch
+                    // keeps the same card open, so allow that token to start
+                    // a fresh capture for the retry.
+                    #if DEBUG
+                    if isFinal,
+                       next.phase == .listening,
+                       recognizer is FujieJapaneseSpeechRecognizer {
+                        self.recognitionStartGate.reset()
+                        self.activeRecognitionToken = nil
+                    }
+                    #endif
                     self.state = .loaded(next)
+                    #if DEBUG
+                    self.updateFeedbackDiagnosticIfNeeded(next)
+                    #endif
                 }
             },
             interruption: { [weak self] failure in
@@ -160,7 +196,9 @@ final class PracticeViewModel: ObservableObject {
                     self.captureState = failure.isUnavailable ? .unavailable : .interrupted
                     self.captureMessage = failure.isUnavailable
                         ? "Japanese speech recognition is unavailable. Retry or exit."
-                        : "Speech capture was interrupted. Resume when the microphone is available."
+                        : failure.isFujieNetworkFailure
+                            ? "Fujie service could not be reached. Check the Mac IP, Wi-Fi, and server."
+                            : "Speech capture was interrupted. Resume when the microphone is available."
                     self.state = .loaded(self.engine.interruption())
                 }
             },
@@ -173,6 +211,12 @@ final class PracticeViewModel: ObservableObject {
     private func publish(_ next: PracticePresentation) {
         debugLog("publish phase=\(String(describing: next.phase)) token=\(engine.currentAttemptToken.uuidString) roundRemaining=\(next.roundRemaining) cardRemaining=\(next.cardRemaining)")
         state = .loaded(next)
+        #if DEBUG
+        if next.phase == .listening {
+            resetSpeechDiagnosticIfNeeded(for: engine.currentAttemptToken)
+        }
+        updateFeedbackDiagnosticIfNeeded(next)
+        #endif
         if next.phase == .listening, recognizer != nil, engine.state.phase == .listening {
             captureState = .listening
             startRecognition()
@@ -189,6 +233,63 @@ final class PracticeViewModel: ObservableObject {
             captureState = .ready
         }
     }
+
+    #if DEBUG
+    private func resetSpeechDiagnostic(for token: UUID) {
+        diagnosticAttemptToken = token
+        latestDiagnosticTranscript = nil
+        latestDiagnosticTranscriptWasFinal = false
+        speechDiagnostic = PracticeSpeechDiagnostic()
+    }
+
+    private func resetSpeechDiagnosticIfNeeded(for token: UUID) {
+        guard diagnosticAttemptToken != token else { return }
+        resetSpeechDiagnostic(for: token)
+    }
+
+    private func recordDiagnosticTranscript(_ text: String, for token: UUID, isFinal: Bool) {
+        guard token == diagnosticAttemptToken, !text.isEmpty else { return }
+        latestDiagnosticTranscript = text
+        latestDiagnosticTranscriptWasFinal = isFinal
+        let callbackKind = isFinal ? "final" : "partial"
+        let displayedReading = NormalizedAnswerMatcher().evaluatedReading(for: text) ?? text
+        speechDiagnostic.heard = "\(displayedReading) (\(callbackKind))"
+    }
+
+    private func updateFeedbackDiagnosticIfNeeded(_ presentation: PracticePresentation) {
+        guard presentation.feedback != nil, let word = presentation.word else { return }
+        let latest = latestDiagnosticTranscript
+        if latest == nil {
+            speechDiagnostic.heard = "No transcript received"
+        }
+        let attempt = engine.attempts.last
+        let evaluatedReading = latestDiagnosticTranscriptWasFinal
+            ? latest.flatMap { NormalizedAnswerMatcher().evaluatedReading(for: $0) }
+            : nil
+        speechDiagnostic.evaluated = evaluatedReading ?? "Reading unresolved"
+        speechDiagnostic.expected = expectedReadings(for: word)
+        if attempt?.result == .correct {
+            speechDiagnostic.decision = "Matched"
+        } else if let reason = attempt?.missReason {
+            switch reason {
+            case .wrongAnswer:
+                speechDiagnostic.decision = "Not matched"
+            case .healthyTimeout:
+                speechDiagnostic.decision = "Timed out"
+            case .unrecognizedAfterGrace:
+                speechDiagnostic.decision = "No final transcript before grace period"
+            }
+        } else {
+            speechDiagnostic.decision = "No transcript received"
+        }
+    }
+
+    private func expectedReadings(for word: VocabularyWord) -> String {
+        NormalizedAnswerMatcher()
+            .normalizedExpectedReadings(for: word)
+            .joined(separator: " / ")
+    }
+    #endif
 
     private func startTimer() {
         timer?.cancel()

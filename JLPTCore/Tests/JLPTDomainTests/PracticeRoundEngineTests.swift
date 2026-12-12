@@ -31,7 +31,7 @@ final class PracticeRoundEngineTests: XCTestCase {
         XCTAssertTrue(round.state.microphoneReady)
     }
 
-    func testMatchingPartialReadingSettlesAnAnswerBeforeFinalTranscript() {
+    func testPartialReadingDoesNotSettleBeforeACompleteFinalTranscript() {
         let clock = TestClock()
         let word = VocabularyWord(sourceID: "踏む", writtenForm: "踏む", reading: "ふむ", englishMeaning: "to step on")
         let round = PracticeRoundEngine(
@@ -42,9 +42,12 @@ final class PracticeRoundEngineTests: XCTestCase {
 
         round.start()
         let token = round.currentAttemptToken
-        let presentation = round.transcript("ふむ", at: 1, token: token, isFinal: false)
+        let presentation = round.transcript("ふ", at: 1, token: token, isFinal: false)
 
-        XCTAssertEqual(presentation.feedback, .correct)
+        XCTAssertNil(presentation.feedback)
+        XCTAssertEqual(round.attempts.count, 0)
+        round.speechFinished(at: 1.5)
+        round.transcript("ふむ", at: 1.6, token: token, isFinal: true)
         XCTAssertEqual(round.attempts.count, 1)
         XCTAssertEqual(round.attempts.first?.result, .correct)
     }
@@ -149,9 +152,9 @@ final class PracticeRoundEngineTests: XCTestCase {
         XCTAssertEqual(round.state.phase, .finished)
     }
 
-    func testWrittenFormAndReadingAreBothAcceptedForGenzo() {
+    func testKanjiAloneIsUnresolvedButIndependentReadingEvidenceCreditsGenzo() {
         let word = VocabularyWord(sourceID: "genzo", writtenForm: "現像", reading: "げんぞう", englishMeaning: "developing (film)")
-        for spokenAnswer in ["現像", "げんぞう"] {
+        for spokenAnswer in ["現像 げんぞう", "げんぞう"] {
             let clock = TestClock()
             let round = PracticeRoundEngine(
                 prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
@@ -163,15 +166,18 @@ final class PracticeRoundEngineTests: XCTestCase {
             round.transcript(spokenAnswer, at: 1.1)
             XCTAssertEqual(round.attempts.first?.result, .correct, "Expected \(spokenAnswer) to be accepted")
         }
+        XCTAssertNil(NormalizedAnswerMatcher().evaluatedReading(for: "現像"))
     }
 
     func testClarifiedWholeWordReadingExamples() {
         let matcher = NormalizedAnswerMatcher()
 
         let alternatives = VocabularyWord(sourceID: "1", writtenForm: "回る、回す", reading: "まわる、まわす", englishMeaning: "turn")
+        XCTAssertEqual(matcher.defaultReading(for: alternatives), "まわる、まわす")
         XCTAssertTrue(matcher.accepts("まわる", for: alternatives))
         XCTAssertTrue(matcher.accepts("マワス", for: alternatives))
-        XCTAssertEqual(matcher.matchingReading(for: "回す", in: alternatives), "まわす")
+        XCTAssertNil(matcher.matchingReading(for: "回す", in: alternatives))
+        XCTAssertEqual(matcher.matchingReading(for: "回す まわす", in: alternatives), "まわす")
         XCTAssertFalse(matcher.accepts("まわ", for: alternatives))
 
         let suffix = VocabularyWord(sourceID: "2", writtenForm: "～君", reading: "～くん", englishMeaning: "Mr.")
@@ -186,6 +192,55 @@ final class PracticeRoundEngineTests: XCTestCase {
         XCTAssertFalse(matcher.accepts("かつき", for: meaningfulKana))
     }
 
+    func testEveryCompleteListedReadingPassesAndShorterReadingDoesNot() {
+        let matcher = NormalizedAnswerMatcher()
+        let yaha = VocabularyWord(
+            sourceID: "yaha",
+            writtenForm: "やはり",
+            reading: "やはり、やっぱり",
+            englishMeaning: "as expected"
+        )
+        XCTAssertTrue(matcher.accepts("やはり", for: yaha))
+        XCTAssertTrue(matcher.accepts("やっぱり", for: yaha))
+
+        let tomorrow = VocabularyWord(
+            sourceID: "tomorrow",
+            writtenForm: "明日",
+            reading: "あした、あす",
+            englishMeaning: "tomorrow"
+        )
+        XCTAssertTrue(matcher.accepts("あした", for: tomorrow))
+        XCTAssertTrue(matcher.accepts("あす", for: tomorrow))
+        XCTAssertFalse(matcher.accepts("あし", for: tomorrow))
+    }
+
+    func testLaterListedReadingCanScoreAfterAnEarlierNonmatchingUtterance() {
+        let clock = TestClock()
+        let word = VocabularyWord(
+            sourceID: "tomorrow",
+            writtenForm: "明日",
+            reading: "あした、あす",
+            englishMeaning: "tomorrow"
+        )
+        var spoken: [String] = []
+        let round = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            pronunciation: { _, reading, completion in
+                spoken.append(reading)
+                completion()
+            }
+        )
+
+        round.start()
+        let token = round.currentAttemptToken
+        XCTAssertNil(round.transcript("あし", at: 2, token: token, isFinal: true).feedback)
+        XCTAssertEqual(round.transcript("あす", at: 6, token: token, isFinal: true).feedback, .correct)
+        XCTAssertEqual(round.attempts.count, 1)
+        XCTAssertEqual(round.attempts.first?.result, .correct)
+        XCTAssertEqual(spoken, ["あす"])
+    }
+
     func testEarlyNonmatchKeepsWindowOpenThenAReadingMatchCreditsOnce() {
         let clock = TestClock()
         let word = VocabularyWord(sourceID: "踏む", writtenForm: "踏む", reading: "ふむ", englishMeaning: "to step on")
@@ -198,13 +253,132 @@ final class PracticeRoundEngineTests: XCTestCase {
 
         round.start()
         let token = round.currentAttemptToken
-        XCTAssertEqual(round.transcript("まわ", at: 1, token: token, isFinal: false).phase, .listening)
-        XCTAssertEqual(round.transcript("フム", at: 6, token: token, isFinal: false).feedback, .correct)
-        round.transcript("フム", at: 6.1, token: token, isFinal: true)
+        XCTAssertEqual(round.transcript("まわ", at: 1, token: token, isFinal: true).phase, .listening)
+        round.speechFinished(at: 6)
+        XCTAssertEqual(round.transcript("フム", at: 6.1, token: token, isFinal: true).feedback, .correct)
 
         XCTAssertEqual(round.attempts.count, 1)
         XCTAssertEqual(round.attempts.first?.result, .correct)
         XCTAssertEqual(spoken, ["ふむ"])
+    }
+
+    func testFinalizedWrongUtteranceThenLaterCorrectUtteranceUsesOneAttempt() {
+        let clock = TestClock()
+        let word = VocabularyWord(sourceID: "tomorrow", writtenForm: "明日", reading: "あす、あした", englishMeaning: "tomorrow")
+        var spoken: [String] = []
+        let round = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            pronunciation: { _, reading, completion in spoken.append(reading); completion() }
+        )
+
+        round.start()
+        let token = round.currentAttemptToken
+        round.speechFinished(at: 2)
+        XCTAssertEqual(round.transcript("まわ", at: 2.1, token: token, isFinal: true).phase, .listening)
+        round.speechFinished(at: 6)
+        XCTAssertEqual(round.transcript("あした", at: 6.1, token: token, isFinal: true).feedback, .correct)
+        round.transcript("あした", at: 6.2, token: token, isFinal: true)
+
+        XCTAssertEqual(round.attempts.count, 1)
+        XCTAssertEqual(round.attempts.first?.result, .correct)
+        XCTAssertEqual(spoken, ["あした"])
+    }
+
+    func testCumulativeTranscriptEvaluatesCompleteUtterancesAndRejectsPrefix() {
+        let matcher = NormalizedAnswerMatcher()
+        let tomorrow = VocabularyWord(sourceID: "tomorrow", writtenForm: "明日", reading: "あす、あした", englishMeaning: "tomorrow")
+        XCTAssertEqual(matcher.matchingReading(for: "あさ あした", in: tomorrow), "あした")
+        XCTAssertNil(matcher.matchingReading(for: "明日", in: tomorrow))
+
+        let scoop = VocabularyWord(sourceID: "scoop", writtenForm: "掬う", reading: "すくう（みずを〜）", englishMeaning: "to scoop")
+        XCTAssertEqual(matcher.matchingReading(for: "すくう", in: scoop), "すくう")
+
+        let thought = VocabularyWord(sourceID: "thought", writtenForm: "やはり", reading: "やはり; やっぱり", englishMeaning: "as I thought")
+        XCTAssertEqual(matcher.matchingReading(for: "やはり", in: thought), "やはり")
+        XCTAssertEqual(matcher.matchingReading(for: "やっぱり", in: thought), "やっぱり")
+
+        let short = VocabularyWord(sourceID: "foot", writtenForm: "足", reading: "あし", englishMeaning: "foot")
+        XCTAssertNil(matcher.matchingReading(for: "あした", in: short))
+        XCTAssertEqual(matcher.matchingReading(for: "あし", in: short), "あし")
+    }
+
+    func testKatakanaVariantAndWaveDashFallbackAreNormalized() {
+        let matcher = NormalizedAnswerMatcher()
+        let suffix = VocabularyWord(sourceID: "ward", writtenForm: "～区", reading: "〜く", englishMeaning: "ward")
+        XCTAssertEqual(matcher.matchingReading(for: "ク", in: suffix), "く")
+        XCTAssertEqual(matcher.matchingReading(for: "く", in: suffix), "く")
+        let kanaOnly = VocabularyWord(sourceID: "mind", writtenForm: "かまう", reading: nil, englishMeaning: "to mind")
+        XCTAssertEqual(matcher.defaultReading(for: kanaOnly), "かまう")
+        XCTAssertTrue(matcher.accepts("カマウ", for: kanaOnly))
+
+        let longMarkExamples = [
+            ("ああ", "あー"),
+            ("いい", "イー"),
+            ("うう", "ウー"),
+            ("ええ", "エー"),
+            ("おお", "オー"),
+            ("かあ", "カー")
+        ]
+        for (expected, candidate) in longMarkExamples {
+            let word = VocabularyWord(sourceID: expected, writtenForm: expected, reading: expected, englishMeaning: "test")
+            XCTAssertTrue(matcher.accepts(candidate, for: word), "(candidate) should match (expected)")
+        }
+
+        let smallTsu = VocabularyWord(sourceID: "instrument", writtenForm: "楽器", reading: "がっき", englishMeaning: "instrument")
+        XCTAssertFalse(matcher.accepts("がーき", for: smallTsu))
+    }
+
+    func testEvaluatedReadingIsIndependentOfActiveCard() {
+        let matcher = NormalizedAnswerMatcher()
+        let autumn = VocabularyWord(sourceID: "autumn", writtenForm: "秋", reading: "あき", englishMeaning: "autumn")
+        let blue = VocabularyWord(sourceID: "blue", writtenForm: "青い", reading: "あおい", englishMeaning: "blue")
+        let candidate = "秋 あき"
+
+        let evaluatedForAutumn = matcher.evaluatedReading(for: candidate)
+        let evaluatedForBlue = matcher.evaluatedReading(for: candidate)
+        XCTAssertEqual(evaluatedForAutumn, "あき")
+        XCTAssertEqual(evaluatedForAutumn, evaluatedForBlue)
+        XCTAssertTrue(matcher.accepts(candidate, for: autumn))
+        XCTAssertFalse(matcher.accepts(candidate, for: blue))
+    }
+
+    func testRawKanjiRecognitionRemainsUnresolvedUntilIndependentKanaEvidenceArrives() {
+        let matcher = NormalizedAnswerMatcher()
+        XCTAssertNil(matcher.evaluatedReading(for: "秋"))
+        XCTAssertNil(matcher.evaluatedReading(for: "青い"))
+        XCTAssertEqual(matcher.evaluatedReading(for: "秋 あき"), "あき")
+        XCTAssertEqual(matcher.evaluatedReading(for: "青い アオイ"), "あおい")
+    }
+
+    func testAhOhAliasIsEntrySpecificAndUsesCanonicalPlayback() {
+        let matcher = NormalizedAnswerMatcher()
+        let ahOh = VocabularyWord(sourceID: "ah-oh", writtenForm: "ああ", reading: "ああ", englishMeaning: "Ah!, Oh!")
+        let ordinary = VocabularyWord(sourceID: "ordinary", writtenForm: "ああ", reading: "ああ", englishMeaning: "ordinary")
+
+        XCTAssertEqual(matcher.matchingReading(for: "あぁ", in: ahOh), "ああ")
+        XCTAssertEqual(matcher.matchingReading(for: "ああ", in: ahOh), "ああ")
+        XCTAssertFalse(matcher.accepts("あぁ", for: ordinary))
+        XCTAssertEqual(matcher.defaultReading(for: ahOh), "ああ")
+    }
+
+    func testShortWordSelfCorrectionScoresOnceAfterLongerNonmatch() {
+        let clock = TestClock()
+        let word = VocabularyWord(sourceID: "foot", writtenForm: "足", reading: "あし", englishMeaning: "foot")
+        var spoken: [String] = []
+        let round = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            pronunciation: { _, reading, completion in spoken.append(reading); completion() }
+        )
+        round.start()
+        let token = round.currentAttemptToken
+        round.speechFinished(at: 1)
+        XCTAssertNil(round.transcript("あした", at: 1.1, token: token, isFinal: true).feedback)
+        round.speechFinished(at: 2)
+        XCTAssertEqual(round.transcript("あし", at: 2.1, token: token, isFinal: true).feedback, .correct)
+        XCTAssertEqual(round.attempts.count, 1)
+        XCTAssertEqual(spoken, ["あし"])
     }
 
     func testSpokenCandidateUsesTheCurrentCardsEightSecondWindow() {

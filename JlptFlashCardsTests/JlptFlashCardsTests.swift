@@ -19,7 +19,7 @@ struct JlptFlashCardsTests {
         // https://developer.apple.com/documentation/testing
     }
 
-    @Test func matchingPartialRecognitionCreditsTheCurrentAttempt() {
+    @Test func matchingCompleteRecognitionCreditsTheCurrentAttempt() {
         let clock = ViewModelPlaybackTestClock()
         let word = VocabularyWord(sourceID: "踏む", writtenForm: "踏む", reading: "ふむ", englishMeaning: "to step on")
         let engine = PracticeRoundEngine(
@@ -30,7 +30,8 @@ struct JlptFlashCardsTests {
 
         engine.start()
         let token = engine.currentAttemptToken
-        let presentation = engine.transcript("ふむ", at: 1, token: token, isFinal: false)
+        engine.speechFinished(at: 1)
+        let presentation = engine.transcript("ふむ", at: 1.1, token: token, isFinal: true)
 
         #expect(presentation.feedback == .correct)
         #expect(engine.attempts.count == 1)
@@ -55,10 +56,11 @@ struct JlptFlashCardsTests {
 
         viewModel.start()
         let token = engine.currentAttemptToken
-        recognizer.emitTranscript(token: token, value: "まわ", time: 1, isFinal: false)
+        recognizer.emitTranscript(token: token, value: "まわ", time: 1, isFinal: true)
         await Task.yield()
         #expect(engine.state.phase == .listening)
-        recognizer.emitTranscript(token: token, value: "マワス", time: 2, isFinal: false)
+        recognizer.emitSpeechFinished(token: token, time: 2)
+        recognizer.emitTranscript(token: token, value: "マワス", time: 2.1, isFinal: true)
         await Task.yield()
         #expect(engine.state.feedback == .correct)
         #expect(playback.texts == ["まわす"])
@@ -76,6 +78,183 @@ struct JlptFlashCardsTests {
         #expect(engine.state.phase == .finished)
     }
 
+    @Test @MainActor
+    func productionBoundaryUsesIndependentAutumnAndBlueReadings() async {
+        func makeRound(
+            word: VocabularyWord,
+            recognizer: BoundaryRecognizerSpy,
+            playback: ViewModelPlaybackSpy,
+            clock: ViewModelPlaybackTestClock
+        ) -> (PracticeRoundEngine, PracticeViewModel) {
+            let engine = PracticeRoundEngine(
+                prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+                clock: clock,
+                pronunciation: { _, reading, completion in
+                    playback.texts.append(reading)
+                    playback.completions.append(completion)
+                }
+            )
+            return (engine, PracticeViewModel(engine: engine, recognizer: recognizer))
+        }
+
+        let autumnClock = ViewModelPlaybackTestClock()
+        let autumnRecognizer = BoundaryRecognizerSpy()
+        let autumnPlayback = ViewModelPlaybackSpy()
+        let autumnWord = VocabularyWord(sourceID: "autumn", writtenForm: "秋", reading: "あき", englishMeaning: "autumn")
+        let (autumnEngine, autumnViewModel) = makeRound(
+            word: autumnWord, recognizer: autumnRecognizer, playback: autumnPlayback, clock: autumnClock
+        )
+        autumnViewModel.start()
+        let autumnToken = autumnEngine.currentAttemptToken
+        autumnRecognizer.emitTranscript(token: autumnToken, value: "秋", time: 1, isFinal: false)
+        autumnRecognizer.emitSpeechFinished(token: autumnToken, time: 2)
+        autumnRecognizer.emitTranscript(token: autumnToken, value: "秋 あき", time: 2.1, isFinal: true)
+        await Task.yield()
+        #expect(autumnEngine.state.feedback == .correct)
+        #expect(autumnPlayback.texts == ["あき"])
+
+        let blueClock = ViewModelPlaybackTestClock()
+        let blueRecognizer = BoundaryRecognizerSpy()
+        let bluePlayback = ViewModelPlaybackSpy()
+        let blueWord = VocabularyWord(sourceID: "blue", writtenForm: "青い", reading: "あおい", englishMeaning: "blue")
+        let (blueEngine, blueViewModel) = makeRound(
+            word: blueWord, recognizer: blueRecognizer, playback: bluePlayback, clock: blueClock
+        )
+        blueViewModel.start()
+        let blueToken = blueEngine.currentAttemptToken
+        blueRecognizer.emitSpeechFinished(token: blueToken, time: 2)
+        blueRecognizer.emitTranscript(token: blueToken, value: "青い あおい", time: 2.1, isFinal: true)
+        await Task.yield()
+        #expect(blueEngine.state.feedback == .correct)
+        #expect(bluePlayback.texts == ["あおい"])
+
+        let unresolvedClock = ViewModelPlaybackTestClock()
+        let unresolvedRecognizer = BoundaryRecognizerSpy()
+        let unresolvedPlayback = ViewModelPlaybackSpy()
+        let tomorrow = VocabularyWord(sourceID: "tomorrow", writtenForm: "明日", reading: "あす、あした", englishMeaning: "tomorrow")
+        let (unresolvedEngine, unresolvedViewModel) = makeRound(
+            word: tomorrow, recognizer: unresolvedRecognizer, playback: unresolvedPlayback, clock: unresolvedClock
+        )
+        unresolvedViewModel.start()
+        let unresolvedToken = unresolvedEngine.currentAttemptToken
+        unresolvedRecognizer.emitSpeechFinished(token: unresolvedToken, time: 2)
+        unresolvedRecognizer.emitTranscript(token: unresolvedToken, value: "明日", time: 2.1, isFinal: true)
+        await Task.yield()
+        #expect(unresolvedEngine.state.phase == .listening)
+        #expect(unresolvedEngine.attempts.isEmpty)
+        #expect(unresolvedPlayback.texts.isEmpty)
+    }
+
+    @Test @MainActor
+    func productionCoordinatorScoresAchiraWhenSilenceCompletesCandidateBeforeTimeout() async {
+        let clock = ViewModelPlaybackTestClock()
+        let recognizer = BoundaryRecognizerSpy()
+        let playback = ViewModelPlaybackSpy()
+        let word = VocabularyWord(sourceID: "achira", writtenForm: "あちら", reading: "あちら", englishMeaning: "this way")
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n5, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            pronunciation: { _, reading, completion in
+                playback.texts.append(reading)
+                playback.completions.append(completion)
+            }
+        )
+        let viewModel = PracticeViewModel(engine: engine, recognizer: recognizer)
+
+        viewModel.start()
+        let token = engine.currentAttemptToken
+        recognizer.emitTranscript(token: token, value: "あちら", time: 2, isFinal: false)
+        await Task.yield()
+
+        var endDetector = SpeechEndDetector()
+        endDetector.observeInput(level: 0.5, at: 2)
+        endDetector.observeCandidate(at: 2)
+        #expect(!endDetector.isReadyToComplete(at: 2.4))
+        #expect(endDetector.isReadyToComplete(at: 2.46))
+        endDetector.markCompleted()
+
+        // This is the same completion ordering used by the production adapter:
+        // reserve the attempt first, then deliver the completed candidate.
+        recognizer.emitSpeechFinished(token: token, time: 2)
+        recognizer.emitTranscript(token: token, value: "あちら", time: 2.46, isFinal: true)
+        await Task.yield()
+
+        #expect(engine.state.feedback == .correct)
+        #expect(engine.attempts.count == 1)
+        #expect(engine.attempts.first?.result == .correct)
+        #expect(playback.texts == ["あちら"])
+
+        clock.now = 8
+        viewModel.tickForTesting()
+        #expect(engine.attempts.count == 1)
+        #expect(engine.state.feedback == .correct)
+    }
+
+    @Test @MainActor
+    func debugSpeechDiagnosticPreservesTranscriptThroughTimeoutFeedback() async {
+        let clock = ViewModelPlaybackTestClock()
+        let recognizer = BoundaryRecognizerSpy()
+        let word = VocabularyWord(sourceID: "tomorrow", writtenForm: "明日", reading: "あす、あした", englishMeaning: "tomorrow")
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            playback: { _, completion in completion() }
+        )
+        let viewModel = PracticeViewModel(engine: engine, recognizer: recognizer)
+
+        viewModel.start()
+        let token = engine.currentAttemptToken
+        recognizer.emitTranscript(token: token, value: "明日", time: 1, isFinal: false)
+        await Task.yield()
+        #if DEBUG
+        #expect(viewModel.speechDiagnostic.heard == "明日 (partial)")
+        #expect(viewModel.speechDiagnostic.expected == nil)
+        #endif
+
+        clock.now = 8
+        viewModel.tickForTesting()
+        #if DEBUG
+        #expect(viewModel.speechDiagnostic.heard == "明日 (partial)")
+        #expect(viewModel.speechDiagnostic.evaluated == "Reading unresolved")
+        #expect(viewModel.speechDiagnostic.expected == "あす / あした")
+        #expect(viewModel.speechDiagnostic.decision == "Timed out")
+        #endif
+    }
+
+    @Test @MainActor
+    func staleTranscriptCannotOverwriteTheNextCardsHeardDiagnostic() async {
+        let clock = ViewModelPlaybackTestClock()
+        let recognizer = BoundaryRecognizerSpy()
+        var playbackCompletions: [() -> Void] = []
+        let words = [
+            VocabularyWord(sourceID: "first", writtenForm: "秋", reading: "あき", englishMeaning: "autumn"),
+            VocabularyWord(sourceID: "second", writtenForm: "青い", reading: "あおい", englishMeaning: "blue")
+        ]
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n5, tier: 1, configuredTarget: 2, words: words),
+            clock: clock,
+            pronunciation: { _, _, completion in playbackCompletions.append(completion) }
+        )
+        let viewModel = PracticeViewModel(engine: engine, recognizer: recognizer)
+
+        viewModel.start()
+        let firstToken = engine.currentAttemptToken
+        recognizer.emitSpeechFinished(token: firstToken, time: 1)
+        recognizer.emitTranscript(token: firstToken, value: "あき", time: 1.1, isFinal: true)
+        await Task.yield()
+        #expect(engine.state.feedback == .correct)
+
+        playbackCompletions.removeFirst()()
+        clock.now = 1.1
+        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "second")
+        #expect(viewModel.speechDiagnostic.heard == "Waiting for transcript…")
+
+        recognizer.emitDelayedTranscript(value: "うう", time: 1.2, isFinal: true)
+        await Task.yield()
+        #expect(viewModel.speechDiagnostic.heard == "Waiting for transcript…")
+    }
+
     @Test
     func suffixReadingUsesSpokenTextWithoutPlaceholder() {
         let clock = ViewModelPlaybackTestClock()
@@ -91,7 +270,8 @@ struct JlptFlashCardsTests {
         )
 
         engine.start()
-        engine.transcript("ク", at: 1, isFinal: false)
+        engine.speechFinished(at: 1)
+        engine.transcript("ク", at: 1.1, isFinal: true)
 
         #expect(engine.state.feedback == .correct)
         #expect(spokenReadings == ["く"])
@@ -686,7 +866,9 @@ private final class ViewModelPlaybackSpy {
 
 private final class BoundaryRecognizerSpy: JapaneseSpeechRecognizer {
     var isReady = true
+    private var finishedHandler: ((UUID, TimeInterval) -> Void)?
     private var transcriptHandler: ((UUID, String, TimeInterval, Bool) -> Void)?
+    private var stoppedTranscriptHandler: ((UUID, String, TimeInterval, Bool) -> Void)?
     private var interruptionHandler: ((SpeechCaptureFailure) -> Void)?
 
     func requestReadiness(_ completion: @escaping (Bool) -> Void) { completion(true) }
@@ -698,11 +880,13 @@ private final class BoundaryRecognizerSpy: JapaneseSpeechRecognizer {
         interruption: @escaping (SpeechCaptureFailure) -> Void,
         inputLevel: @escaping (Float) -> Void
     ) {
+        finishedHandler = finished
         transcriptHandler = transcript
         interruptionHandler = interruption
     }
 
     func stop(token: UUID?, completion: @escaping () -> Void) {
+        stoppedTranscriptHandler = transcriptHandler
         transcriptHandler = nil
         interruptionHandler = nil
         completion()
@@ -710,6 +894,14 @@ private final class BoundaryRecognizerSpy: JapaneseSpeechRecognizer {
 
     func emitTranscript(token: UUID, value: String, time: TimeInterval, isFinal: Bool) {
         transcriptHandler?(token, value, time, isFinal)
+    }
+
+    func emitSpeechFinished(token: UUID, time: TimeInterval) {
+        finishedHandler?(token, time)
+    }
+
+    func emitDelayedTranscript(value: String, time: TimeInterval, isFinal: Bool) {
+        stoppedTranscriptHandler?(UUID(), value, time, isFinal)
     }
 }
 

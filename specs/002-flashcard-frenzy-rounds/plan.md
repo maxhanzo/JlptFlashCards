@@ -5,7 +5,7 @@
 ## Summary
 
 Implement a two-minute, hands-free practice round from a ready Spec 001 deck. Domain owns a
-deterministic round engine, selection, matching, timing, scoring, and per-deck tier progression.
+priority-aware randomized round engine, selection, matching, timing, scoring, and per-deck tier progression.
 JLPTData owns SwiftData session history and progression repositories. The app owns the Combine
 Coordinator routes, ViewModels, Swift Speech/AVFAudio adapters, and result presentation.
 
@@ -55,6 +55,27 @@ deck and the result screen follows the approved Spec 002 scope.
 For `reading == nil` (for example a kana-only word), display and pronounce the written form
 once. Recognition must be stopped or suspended during pronunciation so it cannot hear itself.
 
+## Implemented DEBUG prototype and evidence
+
+The DEBUG Fujie path runs `Speech2TextCascadeOffline.from_pretrained(...)` on the Mac with the
+exact gated Hugging Face model
+`fujielab/icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond`.
+The phone sends each completed WAV to the local-network service and grades the returned
+`result.kana` locally against the current card. The phone normalizes katakana to hiragana and
+does not send expected readings to the server. The source ZIP, Hugging Face credentials, and
+weights are excluded from git. Native model conversion is deferred.
+
+Matching and feedback decisions are documented in [research.md](research.md): semicolon and
+Japanese-comma alternatives, parenthetical annotations, edge placeholders, long-vowel expansion,
+and bundled correct/yellow/red audio are implemented. Words are shuffled within history-priority
+buckets, and stale diagnostic results are rejected by attempt token.
+
+Verification is specific but incomplete: the affected build succeeded, 27 tests passed, the app
+launched on the physical iPhone, and the reported device checks covered normal answers, retries,
+feedback audio, consecutive rounds, and representative multiple-reading cases. No retained
+labeled-recording report, formal latency measurement, exhaustive device matrix, or native
+on-device inference result is available yet.
+
 ## Technical Context
 
 **Language/Version**: Swift 5.9; SwiftUI and Combine; iOS 27.0.
@@ -70,8 +91,9 @@ clock, selectors, speech events, playback, repositories, and persistence.
 
 **Target**: One iPhone app target, existing iOS 27.0 deployment target.
 
-**Constraints**: Offline deck input; microphone/transcripts never logged; healthy silence is a
-timeout, recognizer failure is not; timers and audio resources have explicit lifetimes.
+**Constraints**: Deck input remains local; DEBUG recognition runs on the Mac over the local
+network; microphone/transcripts never logged; healthy silence is a timeout, recognizer failure is
+not; timers and audio resources have explicit lifetimes.
 
 ## Constitution Check
 

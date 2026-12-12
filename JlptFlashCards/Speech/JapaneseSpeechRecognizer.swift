@@ -15,6 +15,13 @@ enum SpeechCaptureFailure: Equatable {
         if case .unavailable = self { return true }
         return false
     }
+
+    var isFujieNetworkFailure: Bool {
+        if case let .recognition(stage, _, _) = self {
+            return stage == "fujie-network-response"
+        }
+        return false
+    }
 }
 
 struct AudioInputFormatValidity {
@@ -53,6 +60,63 @@ final class SpeechCaptureGenerationGate {
     }
 }
 
+/// Detects an utterance boundary without making a card-specific grading decision.
+struct SpeechEndDetector {
+    let silenceDuration: TimeInterval
+    let speechThreshold: Float
+    private(set) var hasSpeechActivity = false
+    private(set) var hasCandidate = false
+    private(set) var lastVoiceTime: TimeInterval?
+    private(set) var lastCandidateTime: TimeInterval?
+    private(set) var didEmitCompletion = false
+
+    init(silenceDuration: TimeInterval = 0.45, speechThreshold: Float = 0.01) {
+        self.silenceDuration = silenceDuration
+        self.speechThreshold = speechThreshold
+    }
+
+    mutating func observeInput(level: Float, at time: TimeInterval) {
+        guard level >= speechThreshold else { return }
+        if didEmitCompletion {
+            hasCandidate = false
+            didEmitCompletion = false
+        }
+        hasSpeechActivity = true
+        lastVoiceTime = time
+    }
+
+    mutating func observeCandidate(at time: TimeInterval) {
+        hasCandidate = true
+        lastCandidateTime = time
+        if lastVoiceTime == nil { lastVoiceTime = time }
+    }
+
+    func isReadyToComplete(at time: TimeInterval) -> Bool {
+        guard hasSpeechActivity, hasCandidate, !didEmitCompletion,
+              let lastVoiceTime, let lastCandidateTime else { return false }
+        return time - max(lastVoiceTime, lastCandidateTime) >= silenceDuration
+    }
+
+    var lastActivityTime: TimeInterval? {
+        switch (lastVoiceTime, lastCandidateTime) {
+        case let (voice?, candidate?): return max(voice, candidate)
+        case let (voice?, nil): return voice
+        case let (nil, candidate?): return candidate
+        case (nil, nil): return nil
+        }
+    }
+
+    mutating func markCompleted() { didEmitCompletion = true }
+
+    mutating func reset() {
+        hasSpeechActivity = false
+        hasCandidate = false
+        lastVoiceTime = nil
+        lastCandidateTime = nil
+        didEmitCompletion = false
+    }
+}
+
 protocol JapaneseSpeechRecognizer: AnyObject {
     var isReady: Bool { get }
     func requestReadiness(_ completion: @escaping (Bool) -> Void)
@@ -80,6 +144,9 @@ final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
     private var activeCaptureGeneration: Int?
     private var activeCaptureToken: UUID?
     private var diagnosticRoundID: UUID?
+    private var speechEndDetector = SpeechEndDetector()
+    private var latestRecognitionCandidate: String?
+    private var silenceCompletionWorkItem: DispatchWorkItem?
 
     private let stateLock = NSLock()
     private var inputBufferCountValue = 0
@@ -191,6 +258,37 @@ final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         request.shouldReportPartialResults = true
         let node = audioEngine.inputNode
         inputBufferCount = 0
+        speechEndDetector.reset()
+        latestRecognitionCandidate = nil
+        silenceCompletionWorkItem?.cancel()
+        silenceCompletionWorkItem = nil
+
+        func emitCompletedCandidateIfReady(at time: TimeInterval) {
+            guard self.generationGate.accepts(generation),
+                  let candidate = self.latestRecognitionCandidate,
+                  !candidate.isEmpty,
+                  self.speechEndDetector.isReadyToComplete(at: time) else { return }
+            self.speechEndDetector.markCompleted()
+            self.silenceCompletionWorkItem = nil
+            self.debugLog("round=\(self.diagnosticRoundID?.uuidString ?? "none") generation=\(generation) utterance-ended-by-silence candidateLength=\(candidate.count)")
+            let speechFinishedAt = self.speechEndDetector.lastActivityTime ?? time
+            finished(token, speechFinishedAt)
+            transcript(token, candidate, time, true)
+        }
+
+        func scheduleSilenceCompletion() {
+            self.silenceCompletionWorkItem?.cancel()
+            guard let lastActivity = self.speechEndDetector.lastActivityTime,
+                  self.speechEndDetector.hasSpeechActivity,
+                  self.speechEndDetector.hasCandidate else { return }
+            let delay = max(0, self.speechEndDetector.silenceDuration - (ProcessInfo.processInfo.systemUptime - lastActivity))
+            let workItem = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                emitCompletedCandidateIfReady(at: ProcessInfo.processInfo.systemUptime)
+            }
+            self.silenceCompletionWorkItem = workItem
+            self.audioCoordinator.queue.asyncAfter(deadline: .now() + delay, execute: workItem)
+        }
 
         do {
             activeCaptureGeneration = generation
@@ -219,7 +317,19 @@ final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
                 if self.inputBufferCount == 1 {
                     self.debugLog("round=\(self.diagnosticRoundID?.uuidString ?? "none") generation=\(generation) first-input-buffer-reached-request")
                 }
-                inputLevel(min(1, max(0, buffer.averagePowerApproximation)))
+                let level = min(1, max(0, buffer.averagePowerApproximation))
+                inputLevel(level)
+                self.audioCoordinator.queue.async {
+                    guard self.generationGate.accepts(generation) else { return }
+                    let now = ProcessInfo.processInfo.systemUptime
+                    self.speechEndDetector.observeInput(level: level, at: now)
+                    if level < self.speechEndDetector.speechThreshold {
+                        scheduleSilenceCompletion()
+                    } else {
+                        self.silenceCompletionWorkItem?.cancel()
+                        self.silenceCompletionWorkItem = nil
+                    }
+                }
             }
             tapInstalled = true
 
@@ -258,10 +368,31 @@ final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
             let now = ProcessInfo.processInfo.systemUptime
             if let result {
                 self.debugLog("t=\(now) round=\(self.diagnosticRoundID?.uuidString ?? "none") generation=\(generation) recognition-result final=\(result.isFinal) candidateLength=\(result.bestTranscription.formattedString.count) buffers=\(self.inputBufferCount)")
-                if result.isFinal {
-                    finished(token, now)
+                // Preserve all alternatives without logging their contents.
+                // The domain matcher evaluates the complete candidates
+                // independently, so a cumulative result cannot hide a later
+                // valid reading behind an earlier nonmatch.
+                let candidates = result.transcriptions.map(\.formattedString)
+                let candidate = candidates.isEmpty
+                    ? result.bestTranscription.formattedString
+                    : candidates.joined(separator: " ")
+                let isFinal = result.isFinal
+                self.audioCoordinator.queue.async {
+                    guard self.generationGate.accepts(generation) else { return }
+                    if !candidate.isEmpty {
+                        self.latestRecognitionCandidate = candidate
+                        self.speechEndDetector.observeCandidate(at: now)
+                    }
+                    if isFinal {
+                        guard !self.speechEndDetector.didEmitCompletion else { return }
+                        self.speechEndDetector.markCompleted()
+                        let speechFinishedAt = self.speechEndDetector.lastActivityTime ?? now
+                        finished(token, speechFinishedAt)
+                        transcript(token, candidate, now, true)
+                    } else {
+                        scheduleSilenceCompletion()
+                    }
                 }
-                transcript(token, result.bestTranscription.formattedString, now, result.isFinal)
             } else if let error {
                 self.captureState = "interrupted"
                 self.debugLog("round=\(self.diagnosticRoundID?.uuidString ?? "none") generation=\(generation) recognizer-callback-failure buffers=\(self.inputBufferCount) domain=\((error as NSError).domain) code=\((error as NSError).code)")
@@ -297,6 +428,10 @@ final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         }
         let oldGeneration = generationGate.value
         if invalidate { generationGate.invalidate() }
+        silenceCompletionWorkItem?.cancel()
+        silenceCompletionWorkItem = nil
+        speechEndDetector.reset()
+        latestRecognitionCandidate = nil
         interruptionObserver.map(NotificationCenter.default.removeObserver)
         interruptionObserver = nil
         audioEngine.stop()

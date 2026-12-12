@@ -4,4 +4,12 @@
    <FileRef
       location = "self:">
    </FileRef>
+   <Group
+      location = "group:Resources"
+      name = "Resources">
+      <Group
+         location = "group:Audio"
+         name = "Audio">
+      </Group>
+   </Group>
 </Workspace>

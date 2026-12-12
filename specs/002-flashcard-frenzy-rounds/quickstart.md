@@ -4,7 +4,7 @@
 
 1. Build the affected Xcode targets and JLPTCore package with `BuildProject`; preserve the
    existing iOS 27.0 target and run configured lint checks.
-2. Domain tests use a controllable monotonic clock, deterministic selector, matcher, playback
+2. Domain tests use a controllable monotonic clock, priority-aware randomized selector, matcher, playback
    spy, and simulated speech adapter. Verify:
    - prepared first card is visible with microphone inactive and both clocks idle;
    - the first mic tap starts the round/card clocks; later cards auto-listen;
@@ -29,7 +29,8 @@
    - “I said this” updates outcome, pending retry, combo, progress, and result once;
    - matcher fixtures use the exact JSON examples: `回る、回す / まわる、まわす`, `～君 / ～くん`,
      `踏む / ふむ`, and `かまう / null`; verify katakana normalization, fragment rejection,
-     early nonmatch followed by a match, unambiguous kanji mapping, and duplicate callbacks;
+     early finalized nonmatch followed by a later complete match in the same eight-second
+     window, cumulative alternatives, unambiguous kanji mapping, and duplicate callbacks;
    - each scored attempt requests one pronunciation with the matched reading on success or the
      first reading on a miss; playback completion or bounded recovery starts a one-second hold,
      and only its expiry precedes the next listening state. The selected collection title remains
@@ -37,8 +38,11 @@
 3. Data tests use an in-memory SwiftData container. Verify session result, attempt reasons,
    correction version, active duration, Max Combo, finalization retry, and per-deck progression
    round-trip. Verify one scored attempt is available as Spec 003 practice activity.
-4. App tests verify unavailable on-device Japanese recognition explains the state and offers
-   Retry or Exit without scoring. Verify user-facing cancellation/persistence messages.
+4. App tests verify the DEBUG Fujie boundary when `FUJIE_ASR_RECOGNIZER=fujie` and
+   `FUJIE_ASR_URL` are configured. The Mac service loads the gated model with the authenticated
+   Hugging Face account and returns `result.kana`; the phone normalizes and grades it locally.
+   Keep credentials and weights outside git. The Apple Speech unavailable-on-device state remains
+   the fallback-path behavior, not proof of Fujie readiness.
 5. UI tests verify Ready deck tap → preparation loading → first prompt → single microphone Start
    → practice → saved result metrics → Close plus the outcome-specific Next or Retry action
    through the Coordinator. Verify that Next, Retry, and Close followed by manual selection use
@@ -51,6 +55,11 @@
    duplicate attempts or promotion.
 
 ## Physical iPhone check
+
+For the DEBUG prototype, start the Mac service from the repository root with the Fujie virtualenv,
+then launch the DEBUG app with `FUJIE_ASR_RECOGNIZER=fujie` and `FUJIE_ASR_URL` set to the Mac's
+LAN address. The phone sends one completed attempt at a time; do not run a second microphone
+owner. The expected card reading remains on the phone.
 
 Use familiar saved N1 words in a quiet room. Confirm the initial English card appears after
 loading with no recording and idle clocks. Tap the microphone once and verify it starts the

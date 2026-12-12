@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Implemented DEBUG prototype; live validation and native-model follow-up remain open
 
 **Input**: User description: "Create a new feature specification for 002: Flashcard Frenzy practice rounds."
 
@@ -47,14 +47,12 @@
   eight-second response window. Every later prompt starts its own response window automatically
   only after it is visible and ready for speech.
 - Q: How should spoken answers be graded? → A: Build accepted whole-word Japanese readings from
-  the current card's reading, splitting alternatives on `、`, trimming whitespace, removing an
-  edge `～` or `~` placeholder, and normalizing katakana to hiragana. If reading is null and the
-  written form is kana, use the written form. Apply the same normalization to recognition
-  candidates and use exact set membership, including available transcription alternatives.
-  Preserve small っ, voicing, and vowel length. An unambiguous writtenForm/reading pair can map a
-  kanji candidate; corresponding alternative lists may be paired in order only when unambiguous.
-  Several readings alone do not establish which reading a kanji spelling represents. Early
-  nonmatches leave the response open, while repeated callbacks can credit an attempt only once.
+  the current card's `reading`, splitting alternatives on `、`, trimming whitespace, removing edge
+  `～`, `〜`, or `~` placeholders, and normalizing katakana to hiragana. If reading is null and the
+  written form is entirely kana, use the written form as the fallback. The live recognizer must
+  deliver hiragana-only utterances; exact set membership is applied to complete utterances after
+  the same normalization. Preserve small っ, voicing, and vowel length. Early nonmatches leave the
+  response open, while repeated callbacks can credit an attempt only once.
 - Q: What feedback should follow a scored attempt? → A: Every scored attempt shows feedback and
   pronounces the Japanese reading exactly once: green for correct, yellow for a first miss, and
   red for a second miss. Feedback shows the written form, available furigana, and English meaning,
@@ -68,6 +66,25 @@
   transcript and completes the final scored card's pronunciation before showing the result.
   Playback callbacks, including late or duplicate callbacks, must not advance twice; Stop remains
   available throughout.
+
+### Session 2026-12-10 — Multiple Readings and Spoken Corrections
+
+- Q: How should multiple readings and later spoken corrections behave within one card's response window? → A: Derive Expected readings only from the vocabulary entry's `reading`, splitting on `、`, normalizing katakana to hiragana, and removing edge placeholders `～`, `〜`, and `~`. Accept complete alternatives such as あす and あした for 明日, and accept く for ～区 while pronouncing く. The live recognizer must emit the spoken result as hiragana; a kanji transcript such as 明日 is not converted or graded. Keep the original eight-second deadline across repeated speech and pauses; a nonmatching utterance, including a finalized nonmatch, leaves the attempt listening while time remains. Evaluate later utterances independently rather than matching cumulative text, require a complete spoken answer, and credit the card exactly once. A fragment such as あし must not credit a card expecting あし when it appears only as a partial transcript of あした.
+- Q: How must a non-hiragana result be handled when its pronunciation cannot be independently supplied by the recognizer? → A: The production/Apple fallback keeps the attempt open without credit and does not manufacture kana from writtenForm or kanji. The DEBUG Fujie boundary supplies `result.kana`; the app normalizes that value to hiragana before grading. An unavailable evaluated reading is shown as `Reading unresolved` only after scoring.
+
+### Session 2026-12-10 — Miss Settlement and Successful Reading Playback
+
+- Q: When does a wrong utterance become a miss, and which reading is pronounced after a successful match? → A: A wrong utterance, including a finalized wrong utterance, leaves healthy recognition open until the original eight-second deadline. At that deadline, resolve eligible speech from the window using the existing round-deadline and transcription-grace rules; a first-attempt miss is yellow and queues one retry, while a retry miss is red and settles the word. A later correct utterance in the same window records one success and no retry. When a specific accepted reading is independently identified, pronounce that reading. An ambiguous written-form kanji transcript remains unresolved and does not credit; misses pronounce the first listed reading, and every feedback card remains visible through playback and one full second afterward.
+
+### Session 2026-12-10 — Independent Reading Evaluation
+
+- Q: How should the grader compare expected and recognized Japanese readings? → A: Derive Expected independently from the JSON `reading` alternatives by splitting on `、`, trimming whitespace, removing edge `～`, `〜`, or `~` placeholders, and normalizing katakana to hiragana; retain the kana-only fallback when `reading` is null. Require the recognition boundary to supply each complete Evaluated utterance in hiragana, normalize it to hiragana, and credit only exact whole-word equality with Expected. A writtenForm match or kanji-to-kana post-conversion never credits. Add acceptance cases for 秋/あき, 青い/あおい, カメラ/かめら, 開く/あく after あき→あく correction, and unresolved non-hiragana output. DEBUG Heard remains hiragana-only, Evaluated is the derived reading or `Reading unresolved`, and Expected is revealed only after scoring.
+- Q: What additional observed recognition cases and entry-specific alias must be captured? → A: Treat the active card as the only source of Expected; the same completed hiragana recognition result and alternatives MUST yield the same independently derived Evaluated reading or `Reading unresolved` regardless of which card is active. The active card's writtenForm, reading, and ordered alternatives MUST never fill a missing Evaluated reading. For the 秋 and 青い cards, credit only when the kana-emitting recognizer supplies あき or あおい, respectively; a non-hiragana 明日 result remains unresolved and listening until a complete hiragana utterance arrives. For the vocabulary entry displayed as “Ah!, Oh!”, accept complete ああ and あぁ but pronounce ああ; this alias is scoped to that entry and does not relax meaningful kana differences elsewhere.
+
+### Session 2026-12-11 — Hiragana-only Recognition
+
+- Q: What script must the live Japanese recognizer expose for partial and final speech results? → A: The DEBUG Fujie boundary exposes kana through `result.kana`, and the app normalizes it to hiragana. The Apple Speech fallback may return kanji and does not satisfy the DEBUG pronunciation-grading boundary; it must not be post-converted by the app. Native on-device inference remains a follow-up.
+- Q: How should a hiragana-only spoken utterance be graded? → A: Compare each complete utterance exactly with the current card's accepted `reading` alternatives after katakana-to-hiragana normalization. A nonmatching utterance leaves the same attempt listening within its original eight-second window; a later matching utterance earns one green result and no retry. Partial prefixes, cumulative text, pauses, and repeated callbacks MUST NOT score the card early or reset either deadline.
 
 ### Session 2026-12-10 — Exact Retry Timing and Feedback Hold
 
@@ -93,6 +110,38 @@
   distinct initial IDs, an idle first card, and Start. The prior round releases all capture,
   playback, timer, and subscription resources before the next round acquires them, and stale
   callbacks cannot affect the new round.
+
+### Session 2026-12-12 — Fujie DEBUG Prototype and Live Findings
+
+- The DEBUG recognizer is Fujie Lab's `Speech2TextCascadeOffline` running on the Mac through a
+  LAN-only service. It loads the exact gated Hugging Face model
+  `fujielab/icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond`
+  with the locally authenticated Hugging Face account. The phone sends one completed WAV attempt;
+  the Mac returns `result.kana`; the phone retains the card's expected readings and performs
+  grading locally. Model weights and credentials remain outside git. Native iPhone model
+  conversion is explicitly deferred.
+- `result.kana` is normalized to hiragana before it is shown as Evaluated/Heard or compared. The
+  matcher accepts reading alternatives separated by `、`, `;`, or `；`, removes explanatory text
+  after `（` or `(` for matching, strips edge `～`, `〜`, or `~` placeholders, and expands a
+  long-vowel mark according to the preceding kana (`あー` matches `ああ`, `カー` matches `かあ`,
+  and similarly for the other vowel rows). Small `っ`, voicing, and other meaningful kana
+  differences remain significant.
+- A reading such as `すくう（みずを〜）` therefore accepts `すくう`, and
+  `やはり; やっぱり` accepts either `やはり` or `やっぱり`; the complete card text remains
+  visible to the learner. `〜区` accepts `く` and `ク` after normalization.
+- The selected deck keeps its history priority, but words within the difficult, unseen, and
+  fallback buckets are shuffled so a kana-ordered source deck does not produce a run of words
+  beginning with `あ`. Initial source IDs remain distinct; retry ordering remains unchanged.
+- Feedback uses bundled DEBUG audio: correct answers play `RightAnswer.mp3` and do not read the
+  result; first misses play `WrongYellow.mp3` and then read all listed readings; second misses
+  play `WrongRed.mp3` and then read all listed readings. The card/round display timer is frozen
+  while feedback is visible and resumes shortly after playback/hold completion. Speech playback
+  uses the slower DEBUG synthesis rate when synthesis is requested.
+- Physical-iPhone testing showed the Fujie flow working for normal spoken answers, retry flow,
+  feedback audio, consecutive rounds, and the reading cases above as reported during device
+  testing. The DEBUG “Heard” field was also corrected so a delayed result from a prior attempt
+  cannot overwrite the active card. Formal latency statistics, exhaustive physical coverage,
+  and native on-device inference remain unverified.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -166,17 +215,21 @@ outcome.
    prompt is visible and the microphone and recognizer are ready, **When** the timeout is settled,
    **Then** a first attempt leaves progress unchanged and queues exactly one retry after all first
    attempts, while a retry settles the word as needing more practice and advances progress once.
-7. **Given** the first answer is wrong or the card reaches its 8-second timeout, **When** the miss
-   is settled, **Then** the app shows a yellow answer card with the Japanese written form,
-   furigana, and English meaning, pronounces the word, suspends recognition during playback, and
-   queues the word for exactly one retry after all first attempts in their original order.
-   Progress remains unchanged while the retry is pending.
+7. **Given** the learner says a wrong word during a healthy first attempt, **Then** the same
+   attempt remains open without another microphone tap while time remains. **When** the attempt
+   reaches its 8-second deadline and any eligible speech from that window has been resolved,
+   **Then** the app shows yellow feedback with the Japanese written form, furigana, and English
+   meaning, pronounces the first listed reading, suspends recognition during playback, and queues
+   the word for exactly one retry after all first attempts in their original order. Progress
+   remains unchanged while the retry is pending.
 8. **Given** a queued retry is answered correctly within its 8-second timeout, **When** the answer is accepted, **Then** the
    word settles as recovered, the progress bar advances once for that word, and the current combo
    can start or extend from the successful retry.
-9. **Given** a queued retry is wrong or reaches its 8-second timeout, **When** the miss is settled, **Then** the
-   word settles as needing more practice, the progress bar advances once for that word, and the
-   word is flagged for practice.
+9. **Given** a queued retry receives a wrong utterance during healthy recognition, **Then** the
+   retry remains open while time remains. **When** the retry reaches its 8-second deadline and any
+   eligible speech from that window has been resolved, **Then** the word settles as needing more
+   practice, red feedback is shown, the first listed reading is pronounced, the progress bar
+   advances once for that word, and the word is flagged for practice.
 10. **Given** recognition is interrupted during an active attempt with 40 seconds left in the
    round and 3 seconds left on the card, **When** the interruption is reported, **Then** both
    clocks pause, the current card and attempt count are preserved, no miss is recorded, and combo,
@@ -188,10 +241,13 @@ outcome.
     to correct the attempt, **Then** the corrected attempt updates the card result, combo,
     progress, and retry queue consistently as if the corrected recognition had been evaluated.
 13. **Given** the current card's reading contains alternatives, **When** the learner provides a
-    whole-word accepted reading, **Then** matching uses exact normalized set membership. For
-    `回る、回す / まわる、まわす`, まわる, まわす, and マワス are accepted and the candidate 回す
-    maps to まわす; the fragment まわ is rejected. For `～君 / ～くん`, くん and クン are accepted
-    but くんれん is rejected.
+    complete hiragana or katakana whole-word accepted reading, **Then** matching uses exact
+    normalized set membership. For `回る、回す / まわる、まわす`, まわる, まわす, and マワス
+    are accepted after normalization; a kanji-only candidate such as 回す is not converted or
+    graded by borrowing the active card's reading. The fragment まわ is rejected. For `～君 / ～くん`,
+    くん and クン are accepted but くんれん is rejected.
+    The fragment まわ is rejected. For `～君 / ～くん`, くん and クン are accepted but くんれん
+    is rejected.
 14. **Given** the card is 踏む / ふむ, **When** an early candidate is not accepted and the
     learner says フム at second six, **Then** the early nonmatch leaves the window open, the later
     normalized reading earns one correct answer, no retry is queued, and green feedback pronounces
@@ -217,6 +273,55 @@ outcome.
    pronounce the applicable reading exactly once, including the final red card. With a
    controllable clock, feedback remains visible 0.9 seconds after playback completion and
    advances once at 1.0 second; a late or duplicate callback does not advance it again.
+19. **Given** the current card is 明日 with readings あす and あした, **When** the learner says
+   a wrong word, pauses, and then says あした before the eight-second deadline, **Then** the
+   later utterance is evaluated independently, produces one green result, pronounces the
+   applicable Japanese reading once, and advances only after playback and the existing
+   one-second hold. **When** the learner repeats the scenario with あす, **Then** it also
+   produces one green result without a retry.
+20. **Given** the recognizer first reports あさ and later reports あした for an 明日 card,
+   **When** both utterances occur within the same eight-second attempt, **Then** the later
+   complete utterance is evaluated independently and may earn the card even if the recognizer
+   exposes both in one cumulative result. **Given** a card expecting あし, **When** the only
+   available result briefly contains あし as a partial prefix of あした but the complete
+   utterance is あした, **Then** the card is not credited by the partial prefix.
+   **Given** the recognizer supplies only the ambiguous written-form candidate 明日, **Then**
+   the card remains open for independently resolved reading evidence or another utterance and
+   does not receive credit from written-form equality alone.
+21. **Given** the learner says only wrong utterances or remains silent while recognition is
+   healthy, **When** the eight-second window expires, **Then** the normal timeout/miss path
+   produces yellow feedback on a first attempt or red feedback on a retry; a wrong finalized
+   utterance before the deadline does not consume the retry or settle the card early.
+22. **Given** a first attempt accepts あし, **When** the learner says a wrong word at second two
+   and then says あし at second six, **Then** the attempt records one first-attempt success,
+   shows green feedback, pronounces あし once, and queues zero retries. **When** the learner
+   repeats the attempt with only あした and lets the original window expire, **Then** it shows
+   yellow feedback on a first attempt or red feedback on a retry.
+23. **Physical-iPhone recognition check — pending**: Given the live recognizer is configured for
+   hiragana-only output, **When** the learner speaks 秋 or 青い, **Then** every partial and final
+   Heard value is hiragana and the completed utterance supplies あき or あおい directly for exact
+   comparison with the active card's reading. Each matching card earns exactly one green result.
+   **Given** an ambiguous or non-hiragana result is exposed by the recognizer, **Then** it MUST NOT
+   be converted from kanji by the app or graded from writtenForm; the attempt remains listening
+   for another independently emitted hiragana utterance within its original eight-second window.
+   Physical-device verification remains pending.
+24. **Given** the vocabulary entry displayed as “Ah!, Oh!”, **When** the learner provides the
+   complete recognized form ああ or あぁ, **Then** both forms earn exactly one green result and
+   feedback requests playback of ああ. This alias applies only to that entry; small kana, voicing,
+   and vowel length remain meaningful for every other entry.
+25. **Physical-iPhone check — pending**: Given a card expecting あし, **When** the learner says
+   あし and stops, **Then** the device shows one green result and pronounces あし once. **When**
+   the learner starts a fresh attempt for the same card, says あした, pauses, and then says あし
+   before the original deadline, **Then** an intermediate あし transcript does not prematurely
+   settle the card, the later complete answer produces one green result and one pronunciation of
+   あし, zero retries are queued, and no additional microphone tap is needed. **When** the learner
+   says only あした and lets the window expire, **Then** yellow appears on a first attempt or red
+   appears on a retry.
+26. **Physical-iPhone check — pending**: Given a card with writtenForm 開く and reading あく,
+   **When** the learner says あき, pauses, then says あく before the original deadline, **Then**
+   every Heard value is hiragana, あき leaves the card listening, あく earns exactly one green
+   result, あく is pronounced once, and no retry is queued. A kanji transcript such as 悪く MUST
+   never appear in Heard or be converted by the app to satisfy this scenario.
 
 ---
 
@@ -308,6 +413,21 @@ and preserved details.
 - An early nonmatch is not a miss. The learner may speak again during the same attempt until the
   eight-second response window or round deadline, and only an accepted answer, healthy silence,
   or an actual scored failure settles the attempt.
+- A finalized nonmatching utterance is also not a miss while the original response window remains.
+  The learner may speak again without tapping the microphone; pauses and later speech do not reset
+  or extend either clock and do not consume the word's later retry.
+- Recognition may expose a cumulative transcript containing multiple utterances. Complete
+  utterances or available alternatives are evaluated independently rather than as one cumulative
+  answer. A partial prefix must not credit a longer spoken word.
+- Expected readings are derived only from the JSON `reading`: split on `、`, `;`, and `；`, trim
+  whitespace, remove explanatory parenthetical text and edge `～`, `〜`, or `~` markers, normalize
+  katakana to hiragana, and expand `ー` by the preceding kana's vowel row. A kana-only
+  `writtenForm` is the fallback when `reading` is null. The DEBUG Fujie boundary supplies
+  `result.kana`; the app normalizes it to hiragana before comparison. The Apple Speech fallback
+  does not guarantee kana and must not post-convert kanji. Evaluated readings are complete
+  utterances compared exactly with Expected; small `っ`, voicing, and vowel length remain
+  meaningful. A wrong utterance leaves the attempt open, while a matching later utterance scores
+  once. Native on-device inference and exhaustive physical verification remain follow-up work.
 - The learner reaches the two-minute round deadline while a card is active. The round finishes
   according to the current card's last spoken event; no answer spoken after the round deadline
   counts, even if that card's 8-second response window has not expired. Elapsed time freezes at
@@ -366,43 +486,67 @@ and preserved details.
 - **FR-007**: The initial per-card response timeout MUST be 8 seconds for every tier and every
   retry. The timeout MUST start when the English prompt is visible and the microphone and
   recognizer are ready. If the learner remains silent through the full window, the app MUST
-  record a timeout. Speech finished within 8 seconds and before the two-minute round deadline
-  MUST remain eligible even if transcription arrives later. An early nonmatch MUST leave the
-  attempt open so the learner can speak again during the same response window; it MUST NOT score
-  a miss.
+  record a timeout only after eligible speech finished within the window has been resolved.
+  Speech finished within 8 seconds and before the two-minute round deadline
+  MUST remain eligible even if transcription arrives later. An early or finalized nonmatch MUST
+  leave the attempt open so the learner can speak again during the same response window; it MUST
+  NOT score a miss while time remains. Pausing or speaking again MUST NOT reset, extend, or
+  consume the card's original deadline or its later retry.
 - **FR-008**: The app MUST select each distinct word from the chosen deck once in the initial
   card selection and MUST NOT repeat it there. A first miss MUST leave the progress bar
   unchanged and queue that word for exactly one retry after all first attempts. Resolving the
   retry MUST advance the progress bar once for that word.
 - **FR-009**: Word selection MUST use practice history to favor difficult words, include unseen
-  words when available, and reduce the frequency of consistently recalled words.
-- **FR-010**: The app MUST show an English prompt and accept an equivalent whole-word Japanese
-  reading from the selected deck. It MUST construct accepted readings by splitting the current
-  JSON reading on `、`, trimming whitespace, stripping an edge `～` or `~`, and normalizing
-  katakana to hiragana. If reading is null and writtenForm is kana, writtenForm MUST be used.
-  Recognition candidates MUST receive the same normalization, and available alternatives MUST be
-  evaluated with exact set membership. Small っ, voicing, and vowel length MUST remain meaningful.
-  An unambiguous writtenForm/reading pair MAY map a kanji candidate; alternative fields MAY be
-  paired in order only when unambiguous. A multi-reading kanji spelling without such evidence MUST
-  NOT be accepted as a chosen reading. An early nonmatch MUST leave the response window open, and
-  an attempt MUST be credited at most once across candidates and callbacks.
+  words when available, and reduce the frequency of consistently recalled words. Within each
+  priority bucket, the initial selection MUST be shuffled so a source deck ordered by kana does
+  not create a predictable run of words beginning with the same sound. Missed-word priority and
+  ordered retries MUST remain intact.
+- **FR-010**: The app MUST show an English prompt and require the live Japanese recognition boundary
+  to return the Fujie model's independent `result.kana` for each completed utterance. The app
+  MUST normalize katakana to hiragana before displaying Heard/Evaluated or grading; a kanji-only
+  result MUST remain unresolved and MUST NOT be converted using the card. Complete utterances
+  MUST be compared exactly with current JSON `reading` alternatives after splitting on `、`, `;`,
+  and `；`, trimming, removing edge `～`, `〜`, or `~` markers, and ignoring explanatory text
+  after `（` or `(` for matching. A reading such as `すくう（みずを〜）` therefore accepts
+  `すくう`. If reading is null and writtenForm is entirely kana, writtenForm MUST be the fallback
+  Expected reading.
+  A nonmatching complete utterance MUST leave the same attempt listening within its original
+  eight-second window; a later matching utterance MUST earn one credit without resetting either
+  deadline. A long-vowel mark MUST expand according to the preceding kana, so `あー` matches
+  `ああ` and `カー` matches `かあ`; small っ, voicing, and other meaningful kana differences
+  MUST remain meaningful. Partial prefixes, cumulative transcript text, writtenForm equality,
+  and repeated callbacks MUST NOT award credit. `やはり; やっぱり` MUST accept either complete
+  reading, and `〜区` MUST accept `く` or `ク` after normalization. The current Apple Speech
+  adapter does not guarantee independent kana output, so the Fujie kana-emitting recognition
+  boundary is required for this DEBUG prototype; native on-device conversion remains deferred.
+  For the vocabulary entry displayed as “Ah!, Oh!”, complete ああ and あぁ MUST both be accepted and MUST
+  use ああ for playback; this alias is entry-scoped.
 - **FR-011**: The app MUST evaluate the deadline from the learner's speech time rather than
   transcription completion time. The two-minute round deadline takes precedence over the
   per-card timeout.
 - **FR-012**: Every scored attempt MUST show feedback: green for correct, yellow for a first
   miss, and red for a second miss. Feedback MUST reveal the written form, available furigana,
-  and English meaning and MUST pronounce the Japanese reading exactly once. For multiple readings,
-  a successful answer MUST use the matched reading; a miss MUST use the first listed reading and
-  display all accepted readings. For a kana-only entry with null reading, the written form MUST
-  be used. Recognition MUST be suspended during playback. Feedback MUST remain visible until
-  pronunciation finishes or bounded recovery runs. The app MUST then hold the feedback for one
+  and English meaning. A correct result MUST stop the card timer, show green feedback, play
+  `RightAnswer.mp3`, and not read the result aloud. A first miss MUST stop the card timer, show
+  yellow feedback, play `WrongYellow.mp3`, and then read all listed readings; a second miss MUST
+  stop the card timer, show red feedback, play `WrongRed.mp3`, and then read all listed readings.
+  For multiple readings, a successful answer MUST use the specific independently matched reading
+  when speech playback is requested. If the only usable transcript is an unresolved written-form
+  kanji, the attempt MUST NOT be credited or pronounced as a success; if the attempt later becomes
+  a miss, the miss MUST use the first listed reading. A miss MUST display all accepted readings.
+  For a kana-only entry with null reading, the written form MUST be used. Recognition MUST be
+  suspended during audio playback. Feedback MUST remain visible until the cue and any requested
+  speech finish or bounded recovery runs; the display timer MUST remain frozen during feedback and
+  resume shortly after the playback/hold boundary. The app MUST then hold the feedback for one
   full second before showing the next prompt; this applies to green, yellow, red, and the final
   scored card. Capture MUST remain suspended during playback and the hold. A late or duplicate
   callback MUST NOT advance twice. The next prompt MUST begin listening only when ready and MUST
   receive a fresh full eight-second response window. A first miss MUST queue exactly one retry
   after all first attempts in original order.
-- **FR-013**: A successful retry MUST settle the word as recovered. A second wrong answer or
-  retry timeout MUST settle it as needing more practice.
+- **FR-013**: A successful retry MUST settle the word as recovered. A wrong utterance during a
+  healthy retry MUST remain open until the original eight-second deadline. After eligible speech
+  is resolved at that deadline, a retry miss or retry timeout MUST settle the word as needing more
+  practice.
 - **FR-014**: Each distinct word MUST advance the progress bar exactly once when its final result
   is settled, regardless of whether it was correct first try, recovered, or missed twice.
 - **FR-015**: The app MUST track current combo and highest combo for each session. Any miss MUST
@@ -483,9 +627,11 @@ and preserved details.
   tier, select distinct words, show preparation progress, and keep the clock stopped until Start.
 - **SC-002**: In acceptance testing, all 13 tiers use the configured initial targets from 10 to
   34 cards, and changing only Tier 3 from 14 to 15 changes only future Tier 3 sessions.
-- **SC-003**: In acceptance testing, 100% of first wrong answers and silent 8-second timeouts
-  leave progress unchanged and produce exactly one ordered retry; resolving each retry advances
-  progress exactly once, including a retry timeout that settles the word as needing more practice.
+- **SC-003**: In acceptance testing, 100% of healthy wrong utterances remain open until the
+  original eight-second deadline. At that deadline, eligible speech is resolved before scoring:
+  a first-attempt miss leaves progress unchanged and produces exactly one ordered retry, while a
+  retry miss settles the word as needing more practice and advances progress exactly once. A
+  later correct utterance within the original window produces one success and zero retries.
 - **SC-004**: In acceptance testing, a 12-card session with 11 first-try successes and one
   pending retry shows 11/12 progress; a successful retry before the deadline reaches 12/12 and
   passes, while a missed retry reaches 12/12 without passing and flags the word for practice.
@@ -503,17 +649,31 @@ and preserved details.
   response timeout from prompt visibility and microphone readiness, accepts speech finished
   within that window and before the two-minute round deadline despite later transcription, and
   rejects new answers after the two-minute round deadline.
-- **SC-010**: In acceptance testing, whole-word reading matching accepts every listed example
-  exactly after normalization, rejects fragments and unsupported ambiguous kanji mappings, leaves
-  early nonmatches open, and credits each attempt at most once across alternatives and callbacks.
+- **SC-010**: In acceptance testing, the live recognition boundary exposes hiragana-only partial
+  and final Fujie `result.kana` values are normalized to hiragana for DEBUG Heard values;
+  kanji such as 悪く is unresolved and is never post-converted by the app. Whole-word matching
+  derives Expected only from `reading`, supports `、`/semicolon alternatives, strips edge
+  placeholders and parenthetical annotations, expands `ー` by vowel row, normalizes katakana to
+  hiragana, and uses the kana-only null-reading fallback. Complete utterances are compared by
+  exact normalized equality: 開く accepts あく but not あき, 秋 accepts あき, 青い accepts あおい,
+  and カメラ accepts かめら or its katakana equivalent. An early wrong utterance remains open for
+  a later correct utterance in the same eight-second window; the あき→pause→あく case produces
+  one green result and no retry. Partial prefixes and cumulative text never score, pauses do not
+  reset the deadline, and each attempt is credited at most once. ～区 accepts く, `すくう
+  （みずを〜）` accepts すくう, and `やはり; やっぱり` accepts either reading. The Fujie flow
+  and representative retry/multiple-reading cases were observed on a physical iPhone; exhaustive
+  scenario coverage and formal latency measurement remain open.
 - **SC-011**: In acceptance testing, every scored first attempt, retry, and correction produces
   exactly one appropriate feedback pronunciation, remains visible through playback, and advances
   exactly once after playback or bounded recovery plus a one-second hold. A green-then-yellow-
   then-red retry flow requires no further microphone tap and completes with the correct pass/fail
   outcome.
-- **SC-012**: In acceptance testing, an early nonmatch leaves the same attempt open for a later
-  accepted answer within eight seconds, while two consecutive silent cards each time out exactly
-  once, produce their own feedback, and give the next card a fresh full eight-second window.
+- **SC-012**: In acceptance testing, an early or finalized nonmatch leaves the same attempt open
+  for a later accepted complete utterance within the original eight seconds, without resetting
+  either clock or consuming the retry; cumulative recognition text is split into independently
+  evaluated utterances and partial prefixes cannot score. Two consecutive silent cards each time
+  out exactly once, produce their own feedback, and give the next card a fresh full eight-second
+  window.
 - **SC-013**: With a controllable clock, feedback remains visible 0.9 seconds after playback or
   bounded recovery completes and advances exactly once at 1.0 second for green, yellow, and red
   feedback, including the final card; late and duplicate callbacks have no additional effect.
@@ -538,16 +698,25 @@ and preserved details.
   word in its initial selection; a missed word may appear once more as its sole retry.
 - “Within two minutes” includes accepted first answers and successful retries whose speech event
   occurred before the round deadline.
-- A first miss means a wrong accepted answer or silence through the full card timeout;
-  recognition-service interruption is a recoverable non-miss that preserves the current attempt
-  state and pauses both clocks until recovery.
+- A first miss is settled only when a healthy attempt reaches its full card timeout after eligible
+  speech from the window is resolved. A wrong utterance before that deadline is not itself a miss;
+  a later correct utterance in the same window records one first-attempt success and no retry. A
+  first-attempt miss queues one retry, while a retry miss settles the word. Recognition-service
+  interruption is a recoverable non-miss that preserves the current attempt state and pauses both
+  clocks until recovery.
 - The selected vocabulary collection name is presentation-only navigation context; practice tier
   progression remains independently stored per JLPT deck.
-- A reading is a set of whole-word alternatives derived from the card reading as specified in
-  FR-010. Katakana normalization does not erase meaningful small っ, voicing, or vowel length.
-  Only unambiguous deck evidence can map a kanji candidate to a reading.
-- Every scored attempt produces one feedback pronunciation. Multiple readings use the matched
-  reading on success and the first listed reading on a miss; capture is suspended while it plays.
+- Expected is a set of whole-word alternatives derived only from the card's JSON `reading` as
+  specified in FR-010. The DEBUG Fujie boundary supplies complete `result.kana` utterances;
+  both sides are normalized to hiragana, and normalization does not erase meaningful small っ,
+  voicing, or vowel length. Complete utterances are evaluated independently. A non-hiragana
+  Apple Speech result is not converted or matched from writtenForm and remains unresolved until
+  another complete kana utterance arrives. The DEBUG prototype uses Fujie over the Mac LAN;
+  native on-device inference and exhaustive physical verification remain follow-up work.
+- Every scored attempt produces one feedback pronunciation. Multiple readings use the specifically
+  matched reading on success and the first listed reading on a miss; an unresolved written-form
+  kanji transcript does not produce a success pronunciation. Capture is suspended while feedback
+  pronunciation plays.
   The next prompt does not begin until pronunciation completes or bounded recovery runs and the
   one-second feedback hold elapses.
 - A correction is available only while the relevant attempt can still be changed and does not
