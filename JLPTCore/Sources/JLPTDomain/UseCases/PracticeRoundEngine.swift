@@ -31,6 +31,7 @@ public final class PracticeRoundEngine {
     public var currentAttemptToken: UUID { token }
     public var stateObserver: ((PracticePresentation) -> Void)?
     public var beforePlayback: (() -> Void)?
+    public var cancelPlayback: (() -> Void)?
 
     public init(
         prepared: PreparedRound,
@@ -67,13 +68,13 @@ public final class PracticeRoundEngine {
         let cardElapsed = max(0, clock.now - (cardStartedAt ?? clock.now))
         let cardRemaining = max(0, configuration.cardResponseTimeout - cardElapsed)
         if state.phase == .feedback {
-            if let feedbackStartedAt, playbackPending,
+            if state.feedback == .correct, let feedbackStartedAt, playbackPending,
                clock.now - feedbackStartedAt >= configuration.playbackRecoveryTimeout {
                 // Bounded recovery ends playback, then starts the required visual hold.
                 playbackPending = false
                 self.feedbackStartedAt = clock.now
                 stateObserver?(state)
-            } else if let feedbackStartedAt, !playbackPending,
+            } else if state.feedback == .correct, let feedbackStartedAt, !playbackPending,
                       clock.now - feedbackStartedAt >= configuration.feedbackDuration {
                 advance(from: index, token: token)
             }
@@ -155,6 +156,8 @@ public final class PracticeRoundEngine {
 
     public func correctCurrentMiss(at time: TimeInterval = 0) -> PracticePresentation {
         guard let last = attempts.last, last.result == .missed else { return state }
+        cancelPlayback?()
+        endFeedbackPause()
         var corrected = last
         corrected.result = .correct
         corrected.missReason = nil
@@ -163,6 +166,19 @@ public final class PracticeRoundEngine {
         retryQueue.removeAll { $0 == index }
         currentCombo += 1; maxCombo = max(maxCombo, currentCombo)
         advance(from: index, token: token)
+        return state
+    }
+
+    /// Leaves a yellow or red review card exactly once. Audio completion is
+    /// deliberately not part of this transition; the learner owns Next.
+    public func next() -> PracticePresentation {
+        guard result == nil, state.phase == .feedback,
+              state.feedback == .firstMiss || state.feedback == .secondMiss else { return state }
+        cancelPlayback?()
+        endFeedbackPause()
+        let cardIndex = index
+        let cardToken = token
+        advance(from: cardIndex, token: cardToken)
         return state
     }
 
@@ -214,6 +230,7 @@ public final class PracticeRoundEngine {
         let cardToken = token
         feedbackStartedAt = clock.now
         playbackPending = true
+        pausedAt = clock.now
         beforePlayback?()
         playFeedback(word, matcher.defaultReading(for: word), kind == .first ? .firstMiss : .secondMiss, cardIndex: cardIndex, cardToken: cardToken)
     }
@@ -241,6 +258,7 @@ public final class PracticeRoundEngine {
     private func advance(from cardIndex: Int, token callbackToken: UUID) {
         guard result == nil else { return }
         guard cardIndex == index, callbackToken == token else { return }
+        endFeedbackPause()
         playbackPending = false
         feedbackStartedAt = nil
 
@@ -275,7 +293,14 @@ public final class PracticeRoundEngine {
     }
 
     private func finalizeDeadline() { if pendingSpeech != nil { return }; finalize(outcome: .timedOut) }
+
+    private func endFeedbackPause() {
+        guard let pausedAt else { return }
+        pauseAccumulated += max(0, clock.now - pausedAt)
+        self.pausedAt = nil
+    }
     private func finalize(outcome: PracticeSessionOutcome) {
+        endFeedbackPause()
         let elapsed = outcome == .timedOut ? configuration.roundDuration : min(configuration.roundDuration, max(0, (max(clock.now, lastEventTime) - (startedAt ?? clock.now)) - pauseAccumulated))
         result = SessionResult(sessionID: prepared.sessionID, deck: prepared.deck, tier: prepared.tier, totalCards: prepared.actualTarget, numberOfRightAnswers: right.count, settledCards: settled.count, elapsedActiveDuration: elapsed, maxCombo: maxCombo, outcome: outcome)
         progression = PracticeTierProgress(deck: prepared.deck, currentTier: outcome == .passed || outcome == .perfect ? min(13, prepared.tier + 1) : prepared.tier, passedTiers: outcome == .passed || outcome == .perfect ? [prepared.tier] : [], bestMaxCombo: maxCombo)

@@ -101,9 +101,31 @@ struct PracticeView: View {
                         Button("Report") { viewModel.pauseForReport(); onReport() }
                     }
                     if presentation.feedback != nil {
-                        Button("I said this") { viewModel.saidThis() }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("practice-said-this")
+                        if presentation.feedback == .firstMiss || presentation.feedback == .secondMiss {
+                            Button(viewModel.feedbackReplayLabel) { viewModel.replayFeedback() }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("practice-replay-reading")
+                            if viewModel.feedbackRecording != nil {
+                                Button("Hear my attempt") { viewModel.hearAttempt() }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityIdentifier("practice-hear-attempt")
+                            } else {
+                                Button("No attempt recorded") {}
+                                    .buttonStyle(.bordered)
+                                    .disabled(true)
+                                    .accessibilityIdentifier("practice-hear-attempt-unavailable")
+                            }
+                            Button("I said this") { viewModel.saidThis() }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("practice-said-this")
+                            Button("Next") { viewModel.nextFeedback() }
+                                .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("practice-feedback-next")
+                        } else {
+                            Button("I said this") { viewModel.saidThis() }
+                                .buttonStyle(.bordered)
+                                .accessibilityIdentifier("practice-said-this")
+                        }
                     }
                 }
                 .padding()

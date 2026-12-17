@@ -18,11 +18,14 @@ through preparation, listening, feedback, and retries; the title is independent 
 progression. Spoken grading is whole-word reading matching: split Japanese-comma alternatives,
 trim and strip edge placeholders, normalize katakana to hiragana, preserve meaningful small っ,
 voicing, and vowel length, and use only unambiguous written-form/reading mappings for kanji
-candidates. Every scored attempt requests exactly one pronunciation using the matched reading on
-success or the first listed reading on a miss. Playback completion or bounded recovery starts a
-one-second feedback hold; the next card starts only after that hold, and its response timer starts
-only when that card is visible and speech ready. Candidate timing is evaluated against the current
-card's own eight-second window, not the round start.
+candidates. Green feedback plays its cue and existing pronunciation, then advances automatically
+after the existing one-second hold. Yellow/red feedback plays its automatic miss cue followed by
+all listed readings, then remains on the card until learner-controlled Next. Furigana Replay is
+learner-initiated and alternates slow, normal, slow; “Hear my attempt” plays the associated latest
+recording at original speed. Both clocks and capture remain paused throughout miss review. Next
+cancels any current or queued audio and advances exactly once, including after delayed callbacks;
+the next card's response timer starts only when that card is visible and speech ready. Candidate
+timing is evaluated against the current card's own eight-second window, not the round start.
 
 ## Design references
 
@@ -70,11 +73,26 @@ Japanese-comma alternatives, parenthetical annotations, edge placeholders, long-
 and bundled correct/yellow/red audio are implemented. Words are shuffled within history-priority
 buckets, and stale diagnostic results are rejected by attempt token.
 
-Verification is specific but incomplete: the affected build succeeded, 27 tests passed, the app
+Verification is specific but incomplete: the affected build succeeded, 29 tests passed, the app
 launched on the physical iPhone, and the reported device checks covered normal answers, retries,
 feedback audio, consecutive rounds, and representative multiple-reading cases. No retained
 labeled-recording report, formal latency measurement, exhaustive device matrix, or native
 on-device inference result is available yet.
+
+### Miss-review recording retention fix — 2026-12-17
+
+The physical symptom “No attempt recorded” after a spoken timeout was traced to the Fujie DEBUG
+adapter’s cleanup order. The eight-second timeout stopped capture before the 0.45-second trailing-
+silence work item could call `makeWAV()`, and the view model published miss review before the
+asynchronous stop callback exposed a completed recording. The adapter now promotes accumulated
+speech to its latest WAV during preserving teardown, and the view model refreshes the review clip
+when that teardown completes. A late empty/failed Fujie response no longer replaces an already-
+visible miss review. Retained audio is cleared when a new card token starts, so a silent card cannot
+replay the previous card’s clip; a second utterance overwrites the retained clip when it completes.
+
+Automated regression coverage verifies timeout retention and silent-next-card isolation. Physical
+iPhone playback of the three requested scenarios remains unverified in this run because the
+available Xcode device-interaction target does not support the connected destination.
 
 ## Technical Context
 

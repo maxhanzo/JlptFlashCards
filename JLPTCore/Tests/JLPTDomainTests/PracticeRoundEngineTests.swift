@@ -118,9 +118,7 @@ final class PracticeRoundEngineTests: XCTestCase {
         XCTAssertEqual(round.state.progress, 0)
         XCTAssertEqual(playbackCompletions.count, 1)
 
-        playbackCompletions.removeFirst()()
-        clock.now = 9.1
-        round.tick()
+        round.next()
         XCTAssertEqual(round.state.word?.sourceID, "word-b")
         XCTAssertEqual(round.state.phase, .listening)
 
@@ -145,9 +143,7 @@ final class PracticeRoundEngineTests: XCTestCase {
         round.tick()
         XCTAssertEqual(round.state.feedback, .secondMiss)
         XCTAssertEqual(round.state.progress, 3)
-        playbackCompletions.removeFirst()()
-        clock.now = 21.5
-        round.tick()
+        round.next()
         XCTAssertEqual(round.state.result?.numberOfRightAnswers, 2)
         XCTAssertEqual(round.state.phase, .finished)
     }
@@ -433,9 +429,7 @@ final class PracticeRoundEngineTests: XCTestCase {
         XCTAssertEqual(round.state.word?.sourceID, "A")
         XCTAssertEqual(completions.count, 1)
 
-        completions.removeFirst()()
-        clock.now = 9.0
-        round.tick()
+        round.next()
         XCTAssertEqual(round.state.word?.sourceID, "B")
         XCTAssertEqual(round.state.phase, .listening)
         XCTAssertEqual(round.state.cardRemaining, 8)
@@ -443,11 +437,43 @@ final class PracticeRoundEngineTests: XCTestCase {
         clock.now = 16
         round.tick()
         XCTAssertEqual(spoken, ["ふむ", "かまう"])
-        completions.removeFirst()()
-        clock.now = 10.0
-        round.tick()
+        round.next()
         XCTAssertEqual(round.state.word?.sourceID, "A")
         completions.first?()
         XCTAssertEqual(round.state.word?.sourceID, "A")
+    }
+
+    func testFinalRedNextIsIdempotentWhenCancelledAudioCallsBackLate() {
+        let clock = TestClock()
+        let word = VocabularyWord(sourceID: "A", writtenForm: "語", reading: "ご", englishMeaning: "word")
+        var completion: (() -> Void)?
+        var cancelCount = 0
+        let round = PracticeRoundEngine(
+            prepared: PreparedRound(deck: .n1, tier: 1, configuredTarget: 1, words: [word]),
+            clock: clock,
+            playback: { _, callback in completion = callback }
+        )
+        round.cancelPlayback = { cancelCount += 1 }
+        round.start()
+        clock.now = 8
+        round.tick()
+        XCTAssertEqual(round.state.feedback, .firstMiss)
+
+        round.next()
+        XCTAssertEqual(round.state.phase, .listening)
+        clock.now = 16
+        round.tick()
+        XCTAssertEqual(round.state.feedback, .secondMiss)
+        XCTAssertEqual(round.attempts.count, 2)
+
+        round.next()
+        XCTAssertEqual(round.state.phase, .finished)
+        XCTAssertEqual(round.state.result?.numberOfRightAnswers, 0)
+        XCTAssertEqual(cancelCount, 2)
+        completion?()
+        round.next()
+        XCTAssertEqual(round.state.phase, .finished)
+        XCTAssertEqual(round.attempts.count, 2)
+        XCTAssertEqual(round.state.result?.numberOfRightAnswers, 0)
     }
 }

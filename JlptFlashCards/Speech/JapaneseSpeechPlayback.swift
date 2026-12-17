@@ -10,6 +10,131 @@ protocol JapaneseSpeechPlayback: AnyObject {
     func stop()
 }
 
+/// Produces the learner-only playback view of a retained Fujie WAV. The
+/// original data is still passed to recognition; this helper only removes
+/// unhelpful leading room noise/silence when there is a confident onset.
+struct LearnerRecordingPlayback {
+    private static let leadIn: TimeInterval = 0.08
+    private static let analysisWindow: TimeInterval = 0.02
+    private static let amplitudeThreshold: Int16 = 420
+
+    static func data(from recording: Data) -> Data {
+        guard let wav = PCM16WAV(recording), wav.channels == 1 else { return recording }
+        let windowSamples = max(1, Int(wav.sampleRate * analysisWindow))
+        let sampleCount = wav.pcm.count
+        guard sampleCount >= windowSamples * 3 else { return recording }
+
+        var onset: Int?
+        var consecutiveSpeechWindows = 0
+        var windowStart = 0
+        while windowStart + windowSamples <= sampleCount {
+            let hasSpeech = wav.pcm[windowStart ..< windowStart + windowSamples]
+                .contains { abs(Int($0)) >= Int(amplitudeThreshold) }
+            consecutiveSpeechWindows = hasSpeech ? consecutiveSpeechWindows + 1 : 0
+            if consecutiveSpeechWindows >= 3 {
+                onset = windowStart - (windowSamples * 2)
+                break
+            }
+            windowStart += windowSamples
+        }
+
+        guard let onset else { return recording }
+        let start = max(0, onset - Int(wav.sampleRate * leadIn))
+        guard start >= windowSamples, start < sampleCount else { return recording }
+        return wav.data(startingAtSample: start)
+    }
+
+    private struct PCM16WAV {
+        let sampleRate: Double
+        let channels: Int
+        let pcm: [Int16]
+        let dataOffset: Int
+        let source: Data
+
+        init?(_ data: Data) {
+            guard data.count >= 44,
+                  data.prefix(4) == Data("RIFF".utf8),
+                  data.subdata(in: 8 ..< 12) == Data("WAVE".utf8) else { return nil }
+            var cursor = 12
+            var sampleRate: UInt32?
+            var channels: UInt16?
+            var bitsPerSample: UInt16?
+            var dataOffset: Int?
+            var dataSize: Int?
+            while cursor + 8 <= data.count {
+                let chunkID = data.subdata(in: cursor ..< cursor + 4)
+                let size = Int(data.readUInt32LE(at: cursor + 4))
+                let payload = cursor + 8
+                guard payload <= data.count, size >= 0, payload + size <= data.count else { return nil }
+                if chunkID == Data("fmt ".utf8), size >= 16 {
+                    guard data.readUInt16LE(at: payload) == 1 else { return nil }
+                    channels = data.readUInt16LE(at: payload + 2)
+                    sampleRate = data.readUInt32LE(at: payload + 4)
+                    bitsPerSample = data.readUInt16LE(at: payload + 14)
+                } else if chunkID == Data("data".utf8) {
+                    dataOffset = payload
+                    dataSize = size
+                    break
+                }
+                cursor = payload + size + (size.isMultiple(of: 2) ? 0 : 1)
+            }
+            guard let sampleRate, let channels, let bitsPerSample,
+                  let dataOffset, let dataSize,
+                  channels == 1, bitsPerSample == 16,
+                  dataOffset + dataSize <= data.count,
+                  dataSize >= 2 else { return nil }
+            self.sampleRate = Double(sampleRate)
+            self.channels = Int(channels)
+            self.dataOffset = dataOffset
+            self.source = data
+            self.pcm = stride(from: dataOffset, to: dataOffset + dataSize - 1, by: 2).map {
+                Int16(bitPattern: data.readUInt16LE(at: $0))
+            }
+        }
+
+        func data(startingAtSample start: Int) -> Data {
+            let pcmStart = dataOffset + start * 2
+            let pcmBytes = pcm.count - start
+            var output = Data()
+            output.appendASCII("RIFF")
+            output.appendLittleEndian(UInt32(36 + pcmBytes * 2))
+            output.appendASCII("WAVEfmt ")
+            output.appendLittleEndian(UInt32(16))
+            output.appendLittleEndian(UInt16(1))
+            output.appendLittleEndian(UInt16(channels))
+            output.appendLittleEndian(UInt32(sampleRate))
+            output.appendLittleEndian(UInt32(sampleRate * 2))
+            output.appendLittleEndian(UInt16(2))
+            output.appendLittleEndian(UInt16(16))
+            output.appendASCII("data")
+            output.appendLittleEndian(UInt32(pcmBytes * 2))
+            // Copying the PCM bytes preserves the original speed and all
+            // pauses after the selected playback start.
+            output.append(source.subdata(in: pcmStart ..< pcmStart + pcmBytes * 2))
+            return output
+        }
+    }
+}
+
+private extension Data {
+    func readUInt16LE(at offset: Int) -> UInt16 {
+        UInt16(self[offset]) | (UInt16(self[offset + 1]) << 8)
+    }
+
+    func readUInt32LE(at offset: Int) -> UInt32 {
+        UInt32(readUInt16LE(at: offset)) | (UInt32(readUInt16LE(at: offset + 2)) << 16)
+    }
+
+    mutating func appendASCII(_ value: String) {
+        append(value.data(using: .ascii)!)
+    }
+
+    mutating func appendLittleEndian<T: FixedWidthInteger>(_ value: T) {
+        var value = value.littleEndian
+        Swift.withUnsafeBytes(of: &value) { append(contentsOf: $0) }
+    }
+}
+
 final class PracticeFeedbackAudio: NSObject, AVAudioPlayerDelegate {
     private let audioCoordinator = PracticeAudioSessionCoordinator.shared
     private var player: AVAudioPlayer?
@@ -38,6 +163,25 @@ final class PracticeFeedbackAudio: NSObject, AVAudioPlayerDelegate {
             completion()
         }
     }
+
+    func play(data: Data, completion: @escaping () -> Void) {
+        finish()
+        do {
+            try audioCoordinator.sync {
+                try audioCoordinator.session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try audioCoordinator.session.setActive(true, options: .notifyOthersOnDeactivation)
+            }
+            let player = try AVAudioPlayer(data: data)
+            player.delegate = self
+            self.player = player
+            self.completion = completion
+            if !player.play() { finish() }
+        } catch {
+            completion()
+        }
+    }
+
+    func stop() { finish() }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         finish()
@@ -139,6 +283,10 @@ final class SystemJapaneseSpeechPlayback: NSObject, JapaneseSpeechPlayback, AVSp
     }
 
     func speak(_ text: String, completion: @escaping () -> Void) {
+        speak(text, rateMultiplier: nil, completion: completion)
+    }
+
+    func speak(_ text: String, rateMultiplier: Float?, completion: @escaping () -> Void) {
         utteranceGeneration += 1
         let generation = utteranceGeneration
         self.completion = completion
@@ -166,7 +314,7 @@ final class SystemJapaneseSpeechPlayback: NSObject, JapaneseSpeechPlayback, AVSp
 
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
-        utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 0.85)
+        utterance.rate = max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * (rateMultiplier ?? 0.85))
         utterance.volume = 1
         synthesizer.speak(utterance)
     }

@@ -31,10 +31,11 @@
      `踏む / ふむ`, and `かまう / null`; verify katakana normalization, fragment rejection,
      early finalized nonmatch followed by a later complete match in the same eight-second
      window, cumulative alternatives, unambiguous kanji mapping, and duplicate callbacks;
-   - each scored attempt requests one pronunciation with the matched reading on success or the
-     first reading on a miss; playback completion or bounded recovery starts a one-second hold,
-     and only its expiry precedes the next listening state. The selected collection title remains
-     visible throughout.
+   - green feedback requests its automatic pronunciation and advances after the existing hold;
+     yellow/red feedback requests its cue and listed readings once on entry, then waits for Next;
+     miss Replay alternates slow/normal and “Hear my attempt” replays the associated recording at
+     original speed. Next cancels current/queued audio and advances once; delayed callbacks do not
+     advance again. The selected collection title remains visible throughout.
 3. Data tests use an in-memory SwiftData container. Verify session result, attempt reasons,
    correction version, active duration, Max Combo, finalization retry, and per-deck progression
    round-trip. Verify one scored attempt is available as Spec 003 practice activity.
@@ -64,9 +65,16 @@ owner. The expected card reading remains on the phone.
 Use familiar saved N1 words in a quiet room. Confirm the initial English card appears after
 loading with no recording and idle clocks. Tap the microphone once and verify it starts the
 round, changes to listening dots, and causes later cards to listen automatically. Produce a
-known answer, a healthy silence/wrong first attempt, and a missed retry; confirm green, yellow,
-and red feedback each pronounce exactly once, remain visible through playback plus the one-second
-hold, and recognition cannot hear playback.
+known answer, a healthy silence/wrong first attempt, and a missed retry; confirm green feedback
+keeps its existing cue/playback/hold and automatic advance. Confirm yellow and red review plays
+the cue followed by all listed readings, then stays visible with Replay, “Hear my attempt”, “I said
+this”, and Next. Verify “Replay slowly” then “Replay at normal speed”, that the automatic reading
+does not count as a tap, and that replay taps interrupt and restart audio. Verify the latest
+completed attempt clip is shown with its matching Heard result and plays at original speed; with
+no clip, “Hear my attempt” is disabled and says “No attempt recorded.” Keep capture and both clocks
+paused throughout review. Tap Next during a normal replay and verify audio stops, exactly one next
+card appears, and its full eight-second window is available. Recognition cannot hear feedback
+playback.
 
 At the result screen verify “Total cards”, “Number of right answers”, and “Elapsed Time” match
 the played round, including active time only. Verify Close plus Next or Retry according to the

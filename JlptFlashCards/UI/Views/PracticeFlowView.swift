@@ -84,12 +84,12 @@ struct PracticeFlowView: View {
                 if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") { return }
                 PracticeSpeech.shared.speak(reading.isEmpty ? (word.reading ?? word.writtenForm) : reading, completion: completion)
             },
-            feedbackPlayback: { _, reading, feedback, completion in
+            feedbackPlayback: { word, reading, feedback, completion in
                 if ProcessInfo.processInfo.arguments.contains("-uiTestPractice") {
                     completion()
                     return
                 }
-                PracticeSpeech.shared.playFeedback(reading: reading, feedback: feedback, completion: completion)
+                PracticeSpeech.shared.playFeedback(word: word, reading: reading, feedback: feedback, completion: completion)
             })
         engine = newEngine
         practiceViewModel = PracticeViewModel(
@@ -193,16 +193,56 @@ private final class SystemPracticeClock: PracticeClock {
     var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 }
 
-private final class PracticeSpeech {
+final class PracticeSpeech {
     static let shared = PracticeSpeech()
     static var cancellables = Set<AnyCancellable>()
     private let playback = SystemJapaneseSpeechPlayback()
     private let feedbackAudio = PracticeFeedbackAudio()
+    private var playbackGeneration = 0
 
     func setDiagnosticRoundID(_ roundID: UUID) { playback.setDiagnosticRoundID(roundID) }
     func speak(_ text: String, completion: @escaping () -> Void) { playback.speak(text, completion: completion) }
 
-    func playFeedback(reading: String, feedback: PracticePresentation.Feedback, completion: @escaping () -> Void) {
+    static func stopFeedbackPlayback() { shared.stopAll() }
+
+    private func stopAll() {
+        playbackGeneration += 1
+        feedbackAudio.stop()
+        playback.stop()
+    }
+
+    func playReadings(for word: VocabularyWord, slow: Bool) {
+        let readings = NormalizedAnswerMatcher().normalizedExpectedReadings(for: word)
+        playReadings(readings.isEmpty ? [NormalizedAnswerMatcher().defaultReading(for: word)] : readings, slow: slow)
+    }
+
+    private func playReadings(_ readings: [String], slow: Bool) {
+        stopAll()
+        playbackGeneration += 1
+        let generation = playbackGeneration
+        func speakNext(_ index: Int) {
+            guard generation == self.playbackGeneration, index < readings.count else { return }
+            self.playback.speak(readings[index], rateMultiplier: slow ? 0.65 : 1.0) {
+                guard generation == self.playbackGeneration else { return }
+                speakNext(index + 1)
+            }
+        }
+        speakNext(0)
+    }
+
+    func playAttempt(_ data: Data) {
+        stopAll()
+        playbackGeneration += 1
+        let generation = playbackGeneration
+        feedbackAudio.play(data: LearnerRecordingPlayback.data(from: data)) { [weak self] in
+            guard let self, generation == self.playbackGeneration else { return }
+        }
+    }
+
+    func playFeedback(word: VocabularyWord, reading: String, feedback: PracticePresentation.Feedback, completion: @escaping () -> Void) {
+        stopAll()
+        playbackGeneration += 1
+        let generation = playbackGeneration
         let soundName: String
         switch feedback {
         case .correct:
@@ -217,10 +257,14 @@ private final class PracticeSpeech {
                 completion()
                 return
             }
+            guard generation == self.playbackGeneration else { return }
             if feedback == .correct {
                 completion()
             } else {
-                self.speak(reading, completion: completion)
+                self.playReadings(for: word, slow: false)
+                // Miss review is intentionally manual. The engine uses this
+                // callback only to observe that automatic audio completed.
+                completion()
             }
         }
     }

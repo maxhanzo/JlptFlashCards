@@ -83,7 +83,7 @@ correct answers, first/retry misses, progress, combo, stale callbacks, and both 
 
 ### Tests for User Story 2
 
-- [ ] T020 [P] [US2] Add first-answer/retry engine tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` for yellow first miss, one pronunciation request, ordered retry, red second miss, one pronunciation request, no third attempt, progress, combo, Max Combo, and kana-only nil-reading display/speech data.
+- [ ] T020 [P] [US2] Add first-answer/retry engine tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` for the automatic yellow/red cue and listed-reading playback on entry, manual Next-only advancement for misses, paused clocks/capture throughout review, no third attempt, progress, combo, Max Combo, and kana-only nil-reading display/speech data. Learner-initiated Replay and “Hear my attempt” are covered by the review tests below and are not counted as automatic pronunciation requests.
 - [ ] T021 [P] [US2] Add the 12-word scoring tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift`: 11 first successes plus successful retry yields 12/12, 12 right answers, and pass; failed retry yields 12/12, 11 right answers, needs-practice outcome, and no tier advance.
 - [ ] T022 [P] [US2] Add clock/interruption tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift` for healthy silence timeout, interruption at 40 seconds round/3 seconds card, preservation of attempt/combo/progress/retry queue, and resume from exactly 40/3.
 - [ ] T023 [P] [US2] Add late-transcript tests in `JLPTCore/Tests/JLPTDomainTests/PracticeRoundEngineTests.swift`: on the last word speech finishes at 119.8s, the correct final transcript arrives at 120.4s, the learner passes, Elapsed Time is 2:00, and a duplicate callback has no effect; cover the same timeline with two-second grace expiry and healthy no-final-result handling.
@@ -218,19 +218,23 @@ details above; they reuse the existing prepared-round, retry-queue, and persiste
 - [X] T053 Implement the clarified whole-word matcher and return the matched pronunciation reading
   to the round engine; keep written-form fallback limited to unambiguous mappings and kana-only
   null-reading entries.
-- [X] T054 Update the round engine and PracticeViewModel boundary so every scored attempt requests
-  exactly one selected pronunciation, feedback remains until playback completion or bounded
-  recovery, and a late/duplicate callback cannot advance twice or alter the next card.
+- [X] T054 Update the round engine and PracticeViewModel boundary so each scored attempt requests
+  its automatic feedback playback according to the color-specific policy; learner-initiated
+  Replay and “Hear my attempt” are additional playback controls, not scoring events. Preserve
+  late/duplicate callback protection. The old “every scored attempt advances after playback” portion
+  is superseded by T082–T084.
 - [X] T055 Pass the selected JLPT collection title through preparation and practice presentation;
   verify it remains `JLPT N1`/`JLPT N3` through feedback and retries without coupling it to tier
   progression.
 - [X] T056 Add production speech-adapter boundary tests for alternative candidates, an early
-  nonmatch followed by a match, duplicate callbacks, one pronunciation per attempt, and playback
-  completion before the next listening window. Keep diagnostics lifecycle-only.
-- [X] T057 [US2] Implement the clarified feedback boundary: every scored attempt requests one
-  pronunciation, playback completion or bounded recovery starts the one-second hold, and only
-  hold expiry advances to the next prompt. Verify green/yellow/red feedback, two consecutive
-  silent cards, fresh eight-second windows, and stale/duplicate playback callbacks.
+  nonmatch followed by a match, duplicate callbacks, one automatic pronunciation sequence per
+  scored result, and playback completion before the next listening window. Learner replay controls
+  are separate from the automatic sequence; the old all-colors auto-advance interpretation is
+  superseded by T082–T084. Keep diagnostics lifecycle-only.
+- [X] T057 [US2] **Partially superseded**: the completed green feedback portion remains valid, but
+  the old rule that every color advances after playback/one-second hold is obsolete. Yellow/red
+  review now waits for Next, pauses clocks/capture, supports replay and attempt playback, and
+  cancels audio on Next. The replacement coverage is T082–T085.
 - [ ] T058 [US2] Compare automation and normal-launch playback diagnostics on the connected iPhone
   using route and synthesis lifecycle events, verify Silent Mode on/off at the same volume and
   route, and report audible playback separately from the playback-spy assertion. Automation's
@@ -318,10 +322,41 @@ decisions recorded in `spec.md`, `plan.md`, and `research.md`.
 - [ ] T081 Investigate native iPhone model conversion after live accuracy and latency evidence;
   this is explicitly deferred by the current research prototype.
 
+### Miss-review audio reconciliation — 2026-12-17
+
+- [X] T082 [US2] Implement explicit green-versus-miss feedback transitions in the practice
+  engine/ViewModel: green cue and existing one-second hold advance automatically; yellow/red cue
+  plus automatic listed readings enter a manual review state, keep both clocks paused and capture
+  suspended, and wait for Next even on the final card.
+- [X] T083 [US2] Implement miss-review audio controls: furigana Replay alternates slow, normal,
+  slow and labels the next speed; “Hear my attempt” plays the latest completed attempt recording
+  associated with the displayed Heard value at original speed, remains available repeatedly, and
+  shows disabled “No attempt recorded” when no clip exists. Keep the automatic cue/reading separate
+  from learner-initiated playback.
+- [X] T084 [US2] Implement idempotent miss-review Next handling: cancel current and queued cue,
+  automatic-reading, Replay, and attempt audio; advance exactly once; ignore delayed or duplicate
+  playback callbacks; open the round result when the missed card is final. Finishing or cancelling
+  audio without Next leaves the miss card visible.
+- [X] T085 [US2] Add regression tests for the complete miss-review sequence: automatic reading does
+  not consume the first Replay tap; Replay is slow then normal then slow; attempt playback uses
+  original speed and the matching Heard result; “I said this” changes scoring while Hear remains
+  playback-only; Next during halfway-through normal replay stops audio and produces exactly one
+  next card with a fresh full eight-second window. Include the あき→pause→あく missed-card case.
+
 ### Current verification status
 
-Implementation-backed automated verification includes a successful affected build and 27 passing
+Implementation-backed automated verification includes a successful affected build and 29 passing
 tests. The DEBUG app was launched on the active physical iPhone, and user-reported device checks
 covered normal answers, retries, feedback audio, consecutive rounds, and representative
 multiple-reading cards. Formal latency measurements, exhaustive physical coverage, and a retained
 recorded-file report remain open.
+
+### Miss-review recording retention — 2026-12-17
+
+- [X] T086 [US2] Preserve a Fujie WAV when timeout or microphone teardown arrives before trailing
+  silence completes, expose it after asynchronous stop cleanup, ignore late network failures during
+  an already-visible miss review, and clear retained audio only when the next card token begins.
+- [X] T087 [US2] Add regression coverage for timeout-retained miss audio and silent-card isolation;
+  verify the current build and active test plan (29 passing tests).
+- [ ] T088 [US2] Run the three physical-iPhone playback checks: timeout after あき on あく, latest
+  clip after あき then あけ, and a silent following card with disabled “No attempt recorded.”

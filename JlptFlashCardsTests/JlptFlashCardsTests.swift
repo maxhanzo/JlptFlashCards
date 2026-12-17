@@ -13,10 +13,46 @@ import JLPTDomain
 
 struct JlptFlashCardsTests {
 
+    @Test
+    func learnerAttemptPlaybackTrimsConfidentLeadingSilenceButKeepsSpeechLeadIn() {
+        let recording = makePCM16WAV(samples: Array(repeating: Int16(0), count: 3_200)
+            + Array(repeating: Int16(1_200), count: 3_200))
+        let playable = LearnerRecordingPlayback.data(from: recording)
+
+        #expect(playable.count < recording.count)
+        #expect(playable.count > 3_200)
+    }
+
+    @Test
+    func learnerAttemptPlaybackLeavesSpeechAtClipStartUntouched() {
+        let recording = makePCM16WAV(samples: Array(repeating: Int16(1_200), count: 3_200)
+            + Array(repeating: Int16(0), count: 3_200))
+
+        #expect(LearnerRecordingPlayback.data(from: recording) == recording)
+    }
+
     @Test func example() async throws {
         // Write your test here and use APIs like `#expect(...)` to check expected conditions.
         // Swift Testing Documentation
         // https://developer.apple.com/documentation/testing
+    }
+
+    private func makePCM16WAV(samples: [Int16], sampleRate: Int = 16_000) -> Data {
+        var data = Data()
+        data.append(contentsOf: Data("RIFF".utf8))
+        data.appendLittleEndianForTest(UInt32(36 + samples.count * 2))
+        data.append(contentsOf: Data("WAVEfmt ".utf8))
+        data.appendLittleEndianForTest(UInt32(16))
+        data.appendLittleEndianForTest(UInt16(1))
+        data.appendLittleEndianForTest(UInt16(1))
+        data.appendLittleEndianForTest(UInt32(sampleRate))
+        data.appendLittleEndianForTest(UInt32(sampleRate * 2))
+        data.appendLittleEndianForTest(UInt16(2))
+        data.appendLittleEndianForTest(UInt16(16))
+        data.append(contentsOf: Data("data".utf8))
+        data.appendLittleEndianForTest(UInt32(samples.count * 2))
+        for sample in samples { data.appendLittleEndianForTest(UInt16(bitPattern: sample)) }
+        return data
     }
 
     @Test func matchingCompleteRecognitionCreditsTheCurrentAttempt() {
@@ -376,7 +412,7 @@ struct JlptFlashCardsTests {
     }
 
     @Test @MainActor
-    func firstMissPlaybackCompletionAdvancesViewModelToNextPrompt() {
+    func firstMissWaitsForNextAfterPlaybackCompletion() {
         let clock = ViewModelPlaybackTestClock()
         let playback = ViewModelPlaybackSpy()
         let engine = PracticeRoundEngine(
@@ -409,8 +445,13 @@ struct JlptFlashCardsTests {
         #expect(playback.texts == ["げんぞう"])
 
         playback.completions[0]()
-        clock.now = 11.0
         viewModel.tickForTesting()
+        guard case .loaded(let stillReviewing) = viewModel.state else {
+            Issue.record("Expected the miss review to remain visible")
+            return
+        }
+        #expect(stillReviewing.word?.sourceID == "A")
+        viewModel.nextFeedback()
 
         guard case .loaded(let next) = viewModel.state else {
             Issue.record("Expected the next prompt after playback completion")
@@ -419,6 +460,87 @@ struct JlptFlashCardsTests {
         #expect(next.word?.sourceID == "B")
         #expect(next.phase == .listening)
         #expect(next.progress == 0)
+    }
+
+    @Test @MainActor
+    func finalRedNextIgnoresCancelledPlaybackCallbackAndReplayDoesNotChangeScore() {
+        let clock = ViewModelPlaybackTestClock()
+        let playback = ViewModelPlaybackSpy()
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(
+                deck: .n1,
+                tier: 1,
+                configuredTarget: 1,
+                words: [VocabularyWord(sourceID: "A", writtenForm: "語", reading: "ご", englishMeaning: "word")]
+            ),
+            clock: clock,
+            playback: playback.request
+        )
+        let recognizer = ViewModelRecognizerSpy()
+        recognizer.latestCompletedRecording = Data()
+        let viewModel = PracticeViewModel(engine: engine, recognizer: recognizer)
+        viewModel.start()
+
+        clock.now = 8
+        viewModel.tickForTesting()
+        let attemptsAfterFirstMiss = engine.attempts.count
+        #expect(viewModel.feedbackReplayLabel == "Replay slowly")
+        viewModel.replayFeedback()
+        #expect(viewModel.feedbackReplayLabel == "Replay at normal speed")
+        viewModel.replayFeedback()
+        #expect(viewModel.feedbackReplayLabel == "Replay slowly")
+        viewModel.hearAttempt()
+        #expect(engine.attempts.count == attemptsAfterFirstMiss)
+        viewModel.nextFeedback()
+
+        clock.now = 16
+        viewModel.tickForTesting()
+        #expect(engine.state.feedback == .secondMiss)
+        let cancelledCompletion = playback.completions.last
+        viewModel.nextFeedback()
+        cancelledCompletion?()
+        viewModel.nextFeedback()
+
+        #expect(engine.state.phase == .finished)
+        #expect(engine.state.result?.numberOfRightAnswers == 0)
+        #expect(engine.attempts.count == 2)
+    }
+
+    @Test @MainActor
+    func timeoutKeepsLatestFujieRecordingForMissReviewAndDoesNotReuseItOnSilentNextCard() {
+        let clock = ViewModelPlaybackTestClock()
+        let playback = ViewModelPlaybackSpy()
+        let engine = PracticeRoundEngine(
+            prepared: PreparedRound(
+                deck: .n4,
+                tier: 4,
+                configuredTarget: 2,
+                words: [
+                    VocabularyWord(sourceID: "A", writtenForm: "開く", reading: "あく", englishMeaning: "to open"),
+                    VocabularyWord(sourceID: "B", writtenForm: "開ける", reading: "あける", englishMeaning: "to open (something)")
+                ]
+            ),
+            clock: clock,
+            playback: playback.request
+        )
+        let recognizer = ViewModelRecognizerSpy()
+        let firstClip = Data([0x01, 0x02])
+        recognizer.latestCompletedRecording = firstClip
+        let viewModel = PracticeViewModel(engine: engine, recognizer: recognizer)
+
+        viewModel.start()
+        clock.now = 8
+        viewModel.tickForTesting()
+
+        #expect(viewModel.feedbackRecording == firstClip)
+        viewModel.nextFeedback()
+        #expect(recognizer.latestCompletedRecording == nil)
+
+        clock.now = 16
+        viewModel.tickForTesting()
+
+        #expect(viewModel.feedbackRecording == nil)
+        #expect(viewModel.feedbackRecording != firstClip)
     }
 
     @Test @MainActor
@@ -455,12 +577,9 @@ struct JlptFlashCardsTests {
         #expect(recovered.phase == .feedback)
         #expect(recovered.progress == 0)
 
+        viewModel.nextFeedback()
         playback.completions[0]()
-        clock.now = 10.5
-        viewModel.tickForTesting()
-        #expect(engine.state.word?.sourceID == "A")
-        clock.now = 11.0
-        viewModel.tickForTesting()
+        #expect(engine.state.word?.sourceID == "B")
 
         guard case .loaded(let afterLateCallback) = viewModel.state else {
             Issue.record("Expected the current prompt after a late callback")
@@ -498,9 +617,7 @@ struct JlptFlashCardsTests {
         #expect(engine.state.feedback == .firstMiss)
         #expect(engine.state.progress == 0)
 
-        playback.completions[0]()
-        clock.now = 9.0
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
@@ -514,9 +631,7 @@ struct JlptFlashCardsTests {
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.progress == 0)
 
-        playback.completions[1]()
-        clock.now = 18.0
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.word?.sourceID == "C")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
@@ -529,9 +644,7 @@ struct JlptFlashCardsTests {
         #expect(engine.state.word?.sourceID == "C")
         #expect(engine.state.progress == 0)
 
-        playback.completions[2]()
-        clock.now = 27.0
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.word?.sourceID == "A")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.progress == 0)
@@ -565,12 +678,8 @@ struct JlptFlashCardsTests {
         #expect(engine.state.cardRemaining == 0)
         #expect(engine.state.progress == 0)
 
+        viewModel.nextFeedback()
         playback.completions[0]()
-        clock.now = 10.5
-        viewModel.tickForTesting()
-        #expect(engine.state.word?.sourceID == "A")
-        clock.now = 11
-        viewModel.tickForTesting()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.phase == .listening)
         #expect(engine.state.cardRemaining == 8)
@@ -612,8 +721,7 @@ struct JlptFlashCardsTests {
         #expect(engine.state.word?.sourceID == "A")
         #expect(engine.state.feedback == .firstMiss)
         #expect(playback.texts == ["ふむ"])
-        playback.completions[0]()
-        clock.now = 9
+        viewModel.nextFeedback()
         scheduler.fire()
         #expect(engine.state.word?.sourceID == "B")
         #expect(engine.state.phase == .listening)
@@ -625,7 +733,7 @@ struct JlptFlashCardsTests {
             return
         }
         #expect(bListening.word?.sourceID == "B")
-        #expect(bListening.cardRemaining == 7)
+        #expect(bListening.cardRemaining == 6)
         #expect(bListening.roundRemaining == 110)
 
         clock.now = 17
@@ -634,8 +742,7 @@ struct JlptFlashCardsTests {
         #expect(engine.state.feedback == .firstMiss)
         #expect(engine.state.progress == 0)
         #expect(playback.texts == ["ふむ", "ことばB"])
-        playback.completions[1]()
-        clock.now = 18
+        viewModel.nextFeedback()
         scheduler.fire()
         #expect(engine.state.word?.sourceID == "C")
         #expect(engine.state.phase == .listening)
@@ -643,7 +750,7 @@ struct JlptFlashCardsTests {
 
         clock.now = 19
         scheduler.fire()
-        #expect(engine.state.cardRemaining == 7)
+        #expect(engine.state.cardRemaining == 6)
         #expect(engine.state.word?.sourceID == "C")
     }
 
@@ -679,36 +786,25 @@ struct JlptFlashCardsTests {
         clock.now = 10
         viewModel.tickForTesting()
         #expect(engine.state.feedback == .firstMiss)
-        playback.completions[1]()
-        clock.now = 11
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.word?.sourceID == "C")
 
         clock.now = 19
         viewModel.tickForTesting()
         #expect(engine.state.feedback == .firstMiss)
-        playback.completions[2]()
-        clock.now = 20
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.word?.sourceID == "B")
 
         clock.now = 28
         viewModel.tickForTesting()
         #expect(engine.state.feedback == .secondMiss)
         #expect(playback.texts == ["げんぞう", "ことばB", "ことばC", "ことばB"])
-        playback.completions[3]()
-        clock.now = 28.9
-        viewModel.tickForTesting()
-        #expect(engine.state.phase == .feedback)
-        clock.now = 29
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.word?.sourceID == "C")
         #expect(engine.state.phase == .listening)
         clock.now = 37
         viewModel.tickForTesting()
-        playback.completions[4]()
-        clock.now = 38
-        viewModel.tickForTesting()
+        viewModel.nextFeedback()
         #expect(engine.state.phase == .finished)
     }
 
@@ -809,16 +905,26 @@ struct JlptFlashCardsTests {
             return
         }
         completion()
-        clock.now += 1
-        viewModel.tickForTesting()
+        if case .loaded(let presentation) = viewModel.state,
+           presentation.feedback == .firstMiss || presentation.feedback == .secondMiss {
+            viewModel.nextFeedback()
+        } else {
+            clock.now += 1
+            viewModel.tickForTesting()
+        }
     }
 
     private final class ViewModelRecognizerSpy: JapaneseSpeechRecognizer {
         var isReady = true
+        var latestCompletedRecording: Data?
         var startCount = 0
         var stopCount = 0
         var deferStop = false
         private var deferredStop: (() -> Void)?
+
+        func clearLatestCompletedRecording() {
+            latestCompletedRecording = nil
+        }
 
         func requestReadiness(_ completion: @escaping (Bool) -> Void) {
             completion(true)
@@ -922,4 +1028,11 @@ private final class ViewModelTimerScheduler: PracticeTimerScheduler {
     }
 }
 
+}
+
+private extension Data {
+    mutating func appendLittleEndianForTest<T: FixedWidthInteger>(_ value: T) {
+        var value = value.littleEndian
+        Swift.withUnsafeBytes(of: &value) { append(contentsOf: $0) }
+    }
 }

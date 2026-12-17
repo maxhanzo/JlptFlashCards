@@ -19,8 +19,9 @@ matching. The existing Apple Speech adapter remains available as a fallback/defa
 does not guarantee independent kana output and is not the evidence source for the Fujie DEBUG
 claims. Native iPhone model conversion is deferred until live accuracy and latency are measured.
 
-Feedback continues to use the existing playback adapter and `AVAudioSession`; Fujie capture is
-suspended during playback and feedback hold.
+Feedback continues to use the existing playback adapter and `AVAudioSession`. Fujie capture is
+suspended during all playback; green feedback uses the existing hold, while yellow/red review
+keeps capture suspended until learner-controlled Next.
 
 ### Timing policy
 
@@ -33,17 +34,17 @@ projections of engine state.
 | Prepared | idle | idle | inactive; first English card visible |
 | Listening | runs | runs | capture active; healthy silence consumes 8s |
 | Awaiting transcript | runs | remains reserved against its remaining deadline | capture ended; one final result may settle |
-| Feedback/playback | runs | stopped for settled card | recognition suspended; playback owns audio |
+| Green feedback | runs | stopped for settled card | recognition suspended; cue/pronunciation owns audio |
+| Yellow/red review | paused | paused | capture suspended; automatic cue/readings and learner playback own audio |
 | Interruption | paused | paused | preserve token/state; resume both remaining times |
 | Report pause | paused | paused | capture and playback stopped; resume same card |
 | Finished/stopped | stopped | stopped | all resources released |
 
-Feedback has a fixed 1.0-second hold for green/yellow/red visual feedback after pronunciation
-finishes. Pronunciation duration may extend the visible feedback, but playback completion starts
-the hold rather than advancing immediately. A separate 2.0-second playback-recovery bound handles
-a synthesizer that never starts or never reports completion; recovery starts the same hold.
-Feedback and its one-second hold do not consume card time or create a new deadline; the round clock remains active
-unless the entire feature is paused.
+Green feedback retains the fixed 1.0-second hold after cue/pronunciation finishes; a separate
+2.0-second recovery bound handles a synthesizer that never starts or reports completion. Yellow
+and red review has no automatic advance timer: both clocks remain paused and capture remains
+suspended until Next or “I said this”. Finishing or cancelling miss-review audio leaves the card
+visible. Next cancels current and queued audio and advances once.
 The same active-time accumulator is used by the engine and the result’s “Elapsed Time” value.
 
 ### Speech-finished and late transcription
@@ -147,6 +148,22 @@ held during feedback and the synthesis rate is slower than the default.
   file verification therefore remains open rather than being marked complete.
 - Native on-device inference, formal speech-finish-to-feedback latency measurements, and exhaustive
   physical scenarios remain follow-up work.
+
+### 2026-12-17 — Fujie miss-review clip retention
+
+The affected path is `FujieJapaneseSpeechRecognizer.stop(token:)` during timeout settlement.
+Before the fix, `cancelCapture` cancelled the trailing-silence work item and cleared `samples`
+without first creating a WAV. The review state could therefore be visible while
+`latestCompletedRecording` was still nil. The fix preserves a WAV from any captured speech before
+cleanup, publishes it to the already-open miss review after the serialized stop completes, and
+ignores a late Fujie recognition failure once the engine is in feedback. The view model clears the
+recognizer’s retained clip at each new card token, preserving the latest completed utterance within
+the card while preventing reuse on a silent card.
+
+The regression test is
+`timeoutKeepsLatestFujieRecordingForMissReviewAndDoesNotReuseItOnSilentNextCard`. The build passed
+and the active Xcode test plan passed 29/29. The three physical-iPhone playback checks were not
+completed because Xcode reported that the available device-interaction destination is unsupported.
 
 ## Product tuning after device testing
 

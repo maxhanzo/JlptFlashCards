@@ -53,19 +53,19 @@
   deliver hiragana-only utterances; exact set membership is applied to complete utterances after
   the same normalization. Preserve small っ, voicing, and vowel length. Early nonmatches leave the
   response open, while repeated callbacks can credit an attempt only once.
-- Q: What feedback should follow a scored attempt? → A: Every scored attempt shows feedback and
-  pronounces the Japanese reading exactly once: green for correct, yellow for a first miss, and
-  red for a second miss. Feedback shows the written form, available furigana, and English meaning,
-  remains visible until pronunciation finishes or bounded recovery runs, then holds for one full
-  second before advancing automatically. A successful multiple-reading answer uses the matched
-  reading; a miss uses the first listed reading and displays all accepted readings. Capture is
-  suspended during playback and the hold, and the next card starts listening only when it is ready.
-- Q: How should retry and deadline completion behave with feedback? → A: First misses remain
-  pending until their ordered retry. A correct retry or second miss settles the word once. At
-  2:00 the round closes to new answers and freezes elapsed time, then resolves any eligible
-  transcript and completes the final scored card's pronunciation before showing the result.
-  Playback callbacks, including late or duplicate callbacks, must not advance twice; Stop remains
-  available throughout.
+- Q: What feedback should follow a scored attempt? → A: Every scored attempt shows feedback: green
+  for correct, yellow for a first miss, and red for a second miss. Green keeps its existing cue,
+  pronunciation, one-second hold, and automatic advance. Yellow/red play their cue and all listed
+  readings, then remain available for Replay, “Hear my attempt”, “I said this”, and Next until the
+  learner advances. A successful multiple-reading answer uses the matched reading; a miss displays
+  all accepted readings. Capture and both clocks remain suspended throughout miss review.
+- Q: How should retry and deadline completion behave with feedback? → A: **Superseded for miss
+  review by Session 2026-12-16.** First misses remain pending until their ordered retry. A correct
+  retry or second miss settles the word once. At 2:00 the round closes to new answers and freezes
+  elapsed time, then resolves any eligible transcript and completes the current feedback state
+  before showing the result. Green feedback retains its pronunciation and existing hold; yellow/red
+  review remains until the learner taps Next, including on the final card. Playback callbacks,
+  including late or duplicate callbacks, must not advance twice; Stop remains available throughout.
 
 ### Session 2026-12-10 — Multiple Readings and Spoken Corrections
 
@@ -74,7 +74,7 @@
 
 ### Session 2026-12-10 — Miss Settlement and Successful Reading Playback
 
-- Q: When does a wrong utterance become a miss, and which reading is pronounced after a successful match? → A: A wrong utterance, including a finalized wrong utterance, leaves healthy recognition open until the original eight-second deadline. At that deadline, resolve eligible speech from the window using the existing round-deadline and transcription-grace rules; a first-attempt miss is yellow and queues one retry, while a retry miss is red and settles the word. A later correct utterance in the same window records one success and no retry. When a specific accepted reading is independently identified, pronounce that reading. An ambiguous written-form kanji transcript remains unresolved and does not credit; misses pronounce the first listed reading, and every feedback card remains visible through playback and one full second afterward.
+- Q: When does a wrong utterance become a miss, and which reading is pronounced after a successful match? → A: A wrong utterance, including a finalized wrong utterance, leaves healthy recognition open until the original eight-second deadline. At that deadline, resolve eligible speech from the window using the existing round-deadline and transcription-grace rules; a first-attempt miss is yellow and queues one retry, while a retry miss is red and settles the word. A later correct utterance in the same window records one success and no retry. When a specific accepted reading is independently identified, pronounce that reading. An ambiguous written-form kanji transcript remains unresolved and does not credit; misses read all listed readings automatically and remain visible until the learner taps Next.
 
 ### Session 2026-12-10 — Independent Reading Evaluation
 
@@ -90,11 +90,11 @@
 
 - Q: How should repeated speech, scored feedback, and automatic advancement behave? → A: Keep an
   early nonmatch within the same attempt eligible for another answer during the full eight-second
-  window. For every scored attempt, reveal the answer, pronounce exactly once, and keep the green,
-  yellow, or red feedback visible until pronunciation finishes or bounded recovery occurs; then
-  hold that feedback for one full second before advancing. This applies to the final card as well.
-  Capture is suspended during pronunciation and the hold, and the next card receives a fresh full
-  eight-second window only when it is visible and capture-ready.
+  window. Green feedback retains its existing pronunciation, one-second hold, and automatic
+  advance. Yellow/red feedback remains visible after its automatic reading until Next; Replay and
+  “Hear my attempt” interrupt and restart audio, and Next cancels audio and advances once. Capture
+  and both clocks remain suspended during the entire miss review. The next card receives a fresh
+  full eight-second window only when it is visible and capture-ready.
 
 ### Session 2026-12-10 — Result Navigation and Consecutive Rounds
 
@@ -134,14 +134,30 @@
   beginning with `あ`. Initial source IDs remain distinct; retry ordering remains unchanged.
 - Feedback uses bundled DEBUG audio: correct answers play `RightAnswer.mp3` and do not read the
   result; first misses play `WrongYellow.mp3` and then read all listed readings; second misses
-  play `WrongRed.mp3` and then read all listed readings. The card/round display timer is frozen
-  while feedback is visible and resumes shortly after playback/hold completion. Speech playback
-  uses the slower DEBUG synthesis rate when synthesis is requested.
+  play `WrongRed.mp3` and then read all listed readings. Green feedback uses its existing
+  playback/hold and automatic advance. Yellow/red review keeps both clocks paused and capture
+  suspended until Next, including silent decision time; its cue and automatic readings are
+  distinct from Replay and “Hear my attempt.” Speech playback uses the slower DEBUG synthesis rate
+  when synthesis is requested.
 - Physical-iPhone testing showed the Fujie flow working for normal spoken answers, retry flow,
   feedback audio, consecutive rounds, and the reading cases above as reported during device
   testing. The DEBUG “Heard” field was also corrected so a delayed result from a prior attempt
   cannot overwrite the active card. Formal latency statistics, exhaustive physical coverage,
   and native on-device inference remain unverified.
+
+### Session 2026-12-16 — Miss Review Audio and Manual Advancement
+
+- Q: What controls and lifecycle should a settled yellow or red miss review provide? → A: Both
+  miss cards show “Hear my attempt” alongside the furigana replay and “I said this” controls.
+  The attempt control plays the most recent completed clip for the displayed Heard result at its
+  original speed, even when recognition returned no reading; without a captured clip it is
+  disabled and says “No attempt recorded.” Replay interrupts current audio and restarts the
+  selected reading from the beginning. The automatic miss-cue reading does not count as a replay
+  tap; replay speed alternates slow, normal, slow, normal, and the button labels the next speed.
+  Next is immediate and idempotent: it cancels cue, automatic reading, or replay audio, advances
+  once, and opens the round result instead when the round has ended. Capture and both clocks remain
+  suspended throughout review. Attempt clips are retained only on the phone until the learner
+  leaves the card or ends the round. “I said this” remains the explicit scoring correction.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -255,31 +271,39 @@ outcome.
     once when feedback is shown.
 15. **Given** a first attempt, retry, or corrected attempt is scored, **When** its feedback is
    displayed, **Then** green, yellow, or red feedback shows the written form, available furigana,
-   and English meaning, pronounces the applicable Japanese reading exactly once, and remains
-   visible through pronunciation. **When** pronunciation completes or bounded playback recovery
-   occurs, **Then** a one-second hold begins; the next ready prompt appears exactly once after the
-   hold, without another microphone tap, and receives a fresh full eight-second response window.
+   and English meaning. Green feedback follows the existing cue, playback, and one-second hold;
+   yellow and red feedback remain visible after their cue and automatic reading finish until the
+   learner taps the miss-card Next action.
 16. **Given** a card is 踏む / ふむ and the microphone is healthy, **When** an early candidate is
    rejected and the learner says フム at second six, **Then** the response window remains open,
    the later reading is accepted once, green feedback pronounces ふむ once, and no retry is
    queued.
 17. **Given** two consecutive initial cards are visible with capture ready, **When** the learner
    remains silent through each eight-second window, **Then** each card times out exactly once,
-   shows yellow feedback, pronounces its miss reading once, and advances automatically after its
-   pronunciation and one-second hold. The second card gets its own full eight-second window
-   without another microphone tap, and progress remains 0/2 while both retries are pending.
+   shows yellow feedback, plays its cue and automatic reading, and waits for the learner to tap
+   Next. The review clocks remain paused and capture remains suspended while the learner decides;
+   after Next, the second card gets its own full eight-second window without another microphone
+   tap, and progress remains 0/2 while both retries are pending.
 18. **Given** one scored card is correct, one is a first miss, and one is a retry miss, **When**
-   each result is shown, **Then** green, yellow, and red feedback each reveal the answer and
-   pronounce the applicable reading exactly once, including the final red card. With a
-   controllable clock, feedback remains visible 0.9 seconds after playback completion and
-   advances once at 1.0 second; a late or duplicate callback does not advance it again.
-19. **Given** the current card is 明日 with readings あす and あした, **When** the learner says
+   each result is shown, **Then** green feedback follows the existing automatic cue, playback,
+   one-second hold, and advance, while yellow and red feedback each show Replay, “Hear my attempt,”
+   “I said this,” and Next and remain until Next. A late or duplicate callback does not advance
+   either miss review twice.
+19. **Given** the learner misses a card after saying あき, pausing, and then saying あく, **When**
+   the card is nevertheless marked missed, **Then** the review shows the Heard result belonging to
+   the most recent completed clip and enables “Hear my attempt” for that clip. The learner hears
+   the second clip at original speed, compares the returned recognition with the model reading,
+   may tap “I said this,” and may tap “Replay slowly” followed by “Replay at normal speed.” **When**
+   the learner taps Next halfway through that normal-speed reading, **Then** all current and queued
+   review audio stops, exactly one next card appears, its clocks are no longer paused, and it has a
+   fresh full eight-second answer window.
+20. **Given** the current card is 明日 with readings あす and あした, **When** the learner says
    a wrong word, pauses, and then says あした before the eight-second deadline, **Then** the
    later utterance is evaluated independently, produces one green result, pronounces the
    applicable Japanese reading once, and advances only after playback and the existing
    one-second hold. **When** the learner repeats the scenario with あす, **Then** it also
    produces one green result without a retry.
-20. **Given** the recognizer first reports あさ and later reports あした for an 明日 card,
+21. **Given** the recognizer first reports あさ and later reports あした for an 明日 card,
    **When** both utterances occur within the same eight-second attempt, **Then** the later
    complete utterance is evaluated independently and may earn the card even if the recognizer
    exposes both in one cumulative result. **Given** a card expecting あし, **When** the only
@@ -288,16 +312,16 @@ outcome.
    **Given** the recognizer supplies only the ambiguous written-form candidate 明日, **Then**
    the card remains open for independently resolved reading evidence or another utterance and
    does not receive credit from written-form equality alone.
-21. **Given** the learner says only wrong utterances or remains silent while recognition is
+22. **Given** the learner says only wrong utterances or remains silent while recognition is
    healthy, **When** the eight-second window expires, **Then** the normal timeout/miss path
    produces yellow feedback on a first attempt or red feedback on a retry; a wrong finalized
    utterance before the deadline does not consume the retry or settle the card early.
-22. **Given** a first attempt accepts あし, **When** the learner says a wrong word at second two
+23. **Given** a first attempt accepts あし, **When** the learner says a wrong word at second two
    and then says あし at second six, **Then** the attempt records one first-attempt success,
    shows green feedback, pronounces あし once, and queues zero retries. **When** the learner
    repeats the attempt with only あした and lets the original window expire, **Then** it shows
    yellow feedback on a first attempt or red feedback on a retry.
-23. **Physical-iPhone recognition check — pending**: Given the live recognizer is configured for
+24. **Physical-iPhone recognition check — pending**: Given the live recognizer is configured for
    hiragana-only output, **When** the learner speaks 秋 or 青い, **Then** every partial and final
    Heard value is hiragana and the completed utterance supplies あき or あおい directly for exact
    comparison with the active card's reading. Each matching card earns exactly one green result.
@@ -305,11 +329,11 @@ outcome.
    be converted from kanji by the app or graded from writtenForm; the attempt remains listening
    for another independently emitted hiragana utterance within its original eight-second window.
    Physical-device verification remains pending.
-24. **Given** the vocabulary entry displayed as “Ah!, Oh!”, **When** the learner provides the
+25. **Given** the vocabulary entry displayed as “Ah!, Oh!”, **When** the learner provides the
    complete recognized form ああ or あぁ, **Then** both forms earn exactly one green result and
    feedback requests playback of ああ. This alias applies only to that entry; small kana, voicing,
    and vowel length remain meaningful for every other entry.
-25. **Physical-iPhone check — pending**: Given a card expecting あし, **When** the learner says
+26. **Physical-iPhone check — pending**: Given a card expecting あし, **When** the learner says
    あし and stops, **Then** the device shows one green result and pronounces あし once. **When**
    the learner starts a fresh attempt for the same card, says あした, pauses, and then says あし
    before the original deadline, **Then** an intermediate あし transcript does not prematurely
@@ -317,7 +341,7 @@ outcome.
    あし, zero retries are queued, and no additional microphone tap is needed. **When** the learner
    says only あした and lets the window expire, **Then** yellow appears on a first attempt or red
    appears on a retry.
-26. **Physical-iPhone check — pending**: Given a card with writtenForm 開く and reading あく,
+27. **Physical-iPhone check — pending**: Given a card with writtenForm 開く and reading あく,
    **When** the learner says あき, pauses, then says あく before the original deadline, **Then**
    every Heard value is hiragana, あき leaves the card listening, あく earns exactly one green
    result, あく is pronounced once, and no retry is queued. A kanji transcript such as 悪く MUST
@@ -438,10 +462,14 @@ and preserved details.
   card cannot produce a new eligible answer afterward.
 - A first miss occurs near the round deadline. The app does not begin a retry that cannot be
   evaluated within the round deadline, and it preserves the completed attempts.
-- Playback is interrupted or unavailable after a scored attempt. The result remains settled,
-  recognition remains suspended while playback is active, and bounded recovery lets the learner
-  continue if playback cannot start or complete. Bounded recovery starts the one-second hold;
-  a late or duplicate completion callback cannot advance the round twice.
+- Playback is interrupted or unavailable after a scored attempt. Green feedback retains its
+  existing bounded recovery and automatic hold. Yellow/red review remains available until Next;
+  Replay or “Hear my attempt” interrupts and restarts the selected audio, while Next cancels all
+  current and queued audio. A late or duplicate completion callback cannot advance the round twice.
+- A miss has no captured clip, or the latest completed clip has no recognized reading. “Hear my
+  attempt” is disabled only in the former case and displays “No attempt recorded”; in the latter
+  case it remains enabled and plays the clip while the displayed Heard state remains associated
+  with that clip.
 - A result action is tapped more than once or a late callback repeats finalization. The saved
   session and deck promotion are idempotent: promotion occurs at most once, and only one Next or
   Retry round is prepared.
@@ -527,22 +555,30 @@ and preserved details.
 - **FR-012**: Every scored attempt MUST show feedback: green for correct, yellow for a first
   miss, and red for a second miss. Feedback MUST reveal the written form, available furigana,
   and English meaning. A correct result MUST stop the card timer, show green feedback, play
-  `RightAnswer.mp3`, and not read the result aloud. A first miss MUST stop the card timer, show
-  yellow feedback, play `WrongYellow.mp3`, and then read all listed readings; a second miss MUST
-  stop the card timer, show red feedback, play `WrongRed.mp3`, and then read all listed readings.
+  `RightAnswer.mp3`, and advance automatically after the existing hold without reading the result.
+  A first miss MUST stop the card timer, show yellow feedback, play `WrongYellow.mp3`, then read
+  all listed readings in displayed order, and remain visible until the learner taps the miss-card
+  Next action. A second miss MUST do the same with red feedback and `WrongRed.mp3`. Yellow and
+  red cards MUST provide “Hear my attempt”, the furigana replay control, “I said this”, and Next.
+  The furigana replay button MUST label the next action as “Replay slowly” or “Replay at normal
+  speed”; its first tap is slow, its second normal, and later taps alternate. The automatic reading
+  MUST NOT count as a tap and the sequence MUST reset for each new miss.
+  “Hear my attempt” MUST play the most recent completed attempt clip associated with the displayed
+  Heard result at original speed, even when that attempt has no recognized reading. If no clip was
+  captured, the control MUST be disabled and display “No attempt recorded.” Either playback control
+  MUST interrupt current audio and restart its selected audio from the beginning. Next MUST stop
+  current and queued feedback audio and advance exactly once, including when audio is playing; if
+  the round has ended, it MUST open the round result. Late playback callbacks and rapid duplicate
+  taps MUST have no additional effect.
   For multiple readings, a successful answer MUST use the specific independently matched reading
   when speech playback is requested. If the only usable transcript is an unresolved written-form
   kanji, the attempt MUST NOT be credited or pronounced as a success; if the attempt later becomes
   a miss, the miss MUST use the first listed reading. A miss MUST display all accepted readings.
   For a kana-only entry with null reading, the written form MUST be used. Recognition MUST be
-  suspended during audio playback. Feedback MUST remain visible until the cue and any requested
-  speech finish or bounded recovery runs; the display timer MUST remain frozen during feedback and
-  resume shortly after the playback/hold boundary. The app MUST then hold the feedback for one
-  full second before showing the next prompt; this applies to green, yellow, red, and the final
-  scored card. Capture MUST remain suspended during playback and the hold. A late or duplicate
-  callback MUST NOT advance twice. The next prompt MUST begin listening only when ready and MUST
-  receive a fresh full eight-second response window. A first miss MUST queue exactly one retry
-  after all first attempts in original order.
+  suspended and both clocks MUST remain paused throughout yellow/red review, including silent
+  decision time and all audio. Attempt clips MUST remain temporarily on the phone only until the
+  learner leaves the card or ends the round. A first miss MUST queue exactly one retry after all
+  first attempts in original order; review controls MUST NOT change the miss count or retry order.
 - **FR-013**: A successful retry MUST settle the word as recovered. A wrong utterance during a
   healthy retry MUST remain open until the original eight-second deadline. After eligible speech
   is resolved at that deadline, a retry miss or retry timeout MUST settle the word as needing more
@@ -553,6 +589,9 @@ and preserved details.
   break current combo; a subsequent correct answer or retry can start or extend a new combo.
 - **FR-016**: The app MUST provide an “I said this” correction for a misrecognized answer, and
   the correction MUST update the attempt result, combo, progress, and retry queue exactly once.
+  On a miss review, the correction MUST apply to the displayed Heard result and its associated
+  most recent completed attempt clip; “Hear my attempt” remains playback-only and MUST NOT score
+  or alter the recorded miss by itself.
 - **FR-017**: A recognition-service interruption before either deadline MUST preserve the current
   card and attempt count, MUST pause both the round clock and card response timer, MUST NOT count
   as a miss, and MUST leave combo, progress, and retry queue unchanged. When recognition becomes
@@ -561,8 +600,10 @@ and preserved details.
   8-second timeout.
 - **FR-018**: A round MUST be considered finished when every distinct word has a settled result
   or the two-minute duration ends. At 2:00 it MUST close to new answers and freeze elapsed time,
-  then resolve any eligible outstanding transcript and finish pronunciation plus the one-second
-  feedback hold for the final scored card before showing the result. A round MUST pass only when
+  then resolve any eligible outstanding transcript and finish the current feedback state before
+  showing the result. Green feedback retains its existing pronunciation and one-second hold;
+  yellow/red review requires the learner's miss-card Next action, which may open the round result.
+  A round MUST pass only when
   every distinct word was answered correctly within two minutes, including successful retries.
 - **FR-019**: A perfect round MUST be identified separately and MUST require every distinct word
   to be correct on its first attempt.
@@ -664,19 +705,24 @@ and preserved details.
   and representative retry/multiple-reading cases were observed on a physical iPhone; exhaustive
   scenario coverage and formal latency measurement remain open.
 - **SC-011**: In acceptance testing, every scored first attempt, retry, and correction produces
-  exactly one appropriate feedback pronunciation, remains visible through playback, and advances
-  exactly once after playback or bounded recovery plus a one-second hold. A green-then-yellow-
-  then-red retry flow requires no further microphone tap and completes with the correct pass/fail
-  outcome.
+  the appropriate feedback cue. Green feedback remains visible through playback and advances
+  exactly once after the existing hold. Yellow/red review plays its cue and automatic readings,
+  remains visible until the learner taps Next, exposes Replay, “Hear my attempt”, “I said this”,
+  and Next, and advances exactly once even when Next is tapped during any cue, automatic reading,
+  or replay. A green-then-yellow-then-red retry flow requires no further microphone tap and
+  completes with the correct pass/fail outcome.
 - **SC-012**: In acceptance testing, an early or finalized nonmatch leaves the same attempt open
   for a later accepted complete utterance within the original eight seconds, without resetting
   either clock or consuming the retry; cumulative recognition text is split into independently
   evaluated utterances and partial prefixes cannot score. Two consecutive silent cards each time
   out exactly once, produce their own feedback, and give the next card a fresh full eight-second
   window.
-- **SC-013**: With a controllable clock, feedback remains visible 0.9 seconds after playback or
-  bounded recovery completes and advances exactly once at 1.0 second for green, yellow, and red
-  feedback, including the final card; late and duplicate callbacks have no additional effect.
+- **SC-013**: With a controllable clock, green feedback remains visible 0.9 seconds after
+  playback or bounded recovery completes and advances exactly once at 1.0 second. Yellow/red
+  feedback has no automatic advance timer: both clocks remain paused and capture remains suspended
+  until Next. Replay alternates slow and normal reading playback, “Hear my attempt” replays the
+  selected latest clip at original speed, and late/duplicate callbacks or rapid Next taps have no
+  additional effect.
 - **SC-014**: In acceptance testing, perfect passes, recovery passes, and incomplete or
   unsuccessful rounds show the correct Close plus Next or Retry actions; promotion is persisted
   exactly once independently of the selected action, and Tier 13 never unlocks Tier 14.
@@ -713,12 +759,11 @@ and preserved details.
   Apple Speech result is not converted or matched from writtenForm and remains unresolved until
   another complete kana utterance arrives. The DEBUG prototype uses Fujie over the Mac LAN;
   native on-device inference and exhaustive physical verification remain follow-up work.
-- Every scored attempt produces one feedback pronunciation. Multiple readings use the specifically
-  matched reading on success and the first listed reading on a miss; an unresolved written-form
-  kanji transcript does not produce a success pronunciation. Capture is suspended while feedback
-  pronunciation plays.
-  The next prompt does not begin until pronunciation completes or bounded recovery runs and the
-  one-second feedback hold elapses.
+- Every scored attempt produces one feedback state. Green uses the matched reading on success and
+  retains its existing cue/pronunciation and one-second hold before automatic advance. A miss plays
+  its cue and all listed readings automatically, then remains visible until Next or “I said this”;
+  an unresolved written-form kanji transcript does not produce a success pronunciation. Capture and
+  both clocks remain suspended throughout miss review, including silent decision time.
 - A correction is available only while the relevant attempt can still be changed and does not
   create a second progress event for the same word.
 - Finalization is idempotent. The saved result, attempt details, and deck-specific promotion are

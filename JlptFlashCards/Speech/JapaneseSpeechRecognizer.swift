@@ -119,6 +119,8 @@ struct SpeechEndDetector {
 
 protocol JapaneseSpeechRecognizer: AnyObject {
     var isReady: Bool { get }
+    var latestCompletedRecording: Data? { get }
+    func clearLatestCompletedRecording()
     func requestReadiness(_ completion: @escaping (Bool) -> Void)
     func start(
         token: UUID,
@@ -128,6 +130,11 @@ protocol JapaneseSpeechRecognizer: AnyObject {
         inputLevel: @escaping (Float) -> Void
     )
     func stop(token: UUID?, completion: @escaping () -> Void)
+}
+
+extension JapaneseSpeechRecognizer {
+    var latestCompletedRecording: Data? { nil }
+    func clearLatestCompletedRecording() {}
 }
 
 final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
@@ -147,6 +154,9 @@ final class SystemJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
     private var speechEndDetector = SpeechEndDetector()
     private var latestRecognitionCandidate: String?
     private var silenceCompletionWorkItem: DispatchWorkItem?
+
+    var latestCompletedRecording: Data? { nil }
+    func clearLatestCompletedRecording() {}
 
     private let stateLock = NSLock()
     private var inputBufferCountValue = 0

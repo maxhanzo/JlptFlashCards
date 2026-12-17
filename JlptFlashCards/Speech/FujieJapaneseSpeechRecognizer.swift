@@ -19,6 +19,7 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
     private var hasSpeech = false
     private var lastActivity: TimeInterval?
     private var diagnosticRoundID: UUID?
+    private(set) var latestCompletedRecording: Data?
 
     private var endpoint: URL? {
         guard let raw = ProcessInfo.processInfo.environment["FUJIE_ASR_URL"],
@@ -27,6 +28,12 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
     }
 
     var isReady: Bool { endpoint != nil }
+
+    func clearLatestCompletedRecording() {
+        audioCoordinator.queue.async { [weak self] in
+            self?.latestCompletedRecording = nil
+        }
+    }
 
     func setDiagnosticRoundID(_ roundID: UUID) {
         audioCoordinator.queue.async { [weak self] in self?.diagnosticRoundID = roundID }
@@ -48,7 +55,7 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         let generation = generationGate.begin()
         audioCoordinator.queue.async { [weak self] in
             guard let self else { return }
-            self.cancelCapture(invalidate: false, expectedToken: nil)
+            self.cancelCapture(invalidate: false, expectedToken: nil, preserveRecording: false)
             guard self.endpoint != nil else {
                 interruption(.unavailable(stage: "fujie-endpoint", domain: nil, code: nil))
                 return
@@ -96,7 +103,7 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
                 self.tapInstalled = true
                 try self.audioEngine.start()
             } catch {
-                self.cancelCapture(invalidate: false, expectedToken: token)
+                self.cancelCapture(invalidate: false, expectedToken: token, preserveRecording: true)
                 interruption(.startup(stage: "fujie-audio-start", domain: (error as NSError).domain, code: (error as NSError).code))
             }
         }
@@ -105,7 +112,7 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
     func stop(token: UUID?, completion: @escaping () -> Void) {
         audioCoordinator.queue.async { [weak self] in
             guard let self else { completion(); return }
-            self.cancelCapture(invalidate: true, expectedToken: token)
+            self.cancelCapture(invalidate: true, expectedToken: token, preserveRecording: true)
             completion()
         }
     }
@@ -130,6 +137,7 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
                   ProcessInfo.processInfo.systemUptime - activity >= 0.45 else { return }
             self.silenceWorkItem = nil
             let wav = self.makeWAV()
+            self.latestCompletedRecording = wav
             self.stopHardwareOnly()
             finished(token, activity)
             self.send(wav, token: token, transcript: transcript, interruption: interruption)
@@ -199,8 +207,11 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         }
     }
 
-    private func cancelCapture(invalidate: Bool, expectedToken: UUID?) {
+    private func cancelCapture(invalidate: Bool, expectedToken: UUID?, preserveRecording: Bool) {
         guard expectedToken == nil || expectedToken == activeToken else { return }
+        if preserveRecording {
+            preserveCurrentRecordingIfNeeded()
+        }
         if invalidate { generationGate.invalidate() }
         silenceWorkItem?.cancel()
         silenceWorkItem = nil
@@ -209,6 +220,14 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         samples.removeAll(keepingCapacity: true)
         hasSpeech = false
         lastActivity = nil
+    }
+
+    /// Timeout and interruption can arrive before the trailing-silence work
+    /// item has emitted an utterance. Preserve the PCM accumulated so far
+    /// before cleanup clears the capture buffer.
+    private func preserveCurrentRecordingIfNeeded() {
+        guard hasSpeech, !samples.isEmpty else { return }
+        latestCompletedRecording = makeWAV()
     }
 }
 

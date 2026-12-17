@@ -54,6 +54,7 @@ final class PracticeViewModel: ObservableObject {
     @Published private(set) var inputLevel: Float = 0
     @Published private(set) var captureMessage: String?
     @Published private(set) var captureState: PracticeCaptureState = .ready
+    @Published private(set) var feedbackRecording: Data?
     private let engine: PracticeRoundEngine
     private let recognizer: JapaneseSpeechRecognizer?
     private let timerScheduler: PracticeTimerScheduler
@@ -62,6 +63,7 @@ final class PracticeViewModel: ObservableObject {
     private var speechReady = true
     private let recognitionStartGate = RecognitionStartGate()
     private var activeRecognitionToken: UUID?
+    private var recordingCardToken: UUID?
     #if DEBUG
     @Published private(set) var speechDiagnostic = PracticeSpeechDiagnostic()
     private var diagnosticAttemptToken: UUID?
@@ -95,6 +97,7 @@ final class PracticeViewModel: ObservableObject {
         engine.beforePlayback = { [weak self] in
             self?.prepareForPlayback()
         }
+        engine.cancelPlayback = { PracticeSpeech.stopFeedbackPlayback() }
         recognizer?.requestReadiness { [weak self] ready in
             guard let self else { return }
             self.speechReady = ready
@@ -199,7 +202,12 @@ final class PracticeViewModel: ObservableObject {
                         : failure.isFujieNetworkFailure
                             ? "Fujie service could not be reached. Check the Mac IP, Wi-Fi, and server."
                             : "Speech capture was interrupted. Resume when the microphone is available."
-                    self.state = .loaded(self.engine.interruption())
+                    // A network failure may arrive after the answer window
+                    // has already settled into miss review. Keep that review
+                    // visible and keep its captured clip playable.
+                    if self.engine.state.phase != .feedback {
+                        self.state = .loaded(self.engine.interruption())
+                    }
                 }
             },
             inputLevel: { [weak self] level in
@@ -211,6 +219,19 @@ final class PracticeViewModel: ObservableObject {
     private func publish(_ next: PracticePresentation) {
         debugLog("publish phase=\(String(describing: next.phase)) token=\(engine.currentAttemptToken.uuidString) roundRemaining=\(next.roundRemaining) cardRemaining=\(next.cardRemaining)")
         state = .loaded(next)
+        if next.phase == .listening, recordingCardToken != engine.currentAttemptToken {
+            recordingCardToken = engine.currentAttemptToken
+            recognizer?.clearLatestCompletedRecording()
+        }
+        if next.phase == .feedback, next.feedback != .correct {
+            if feedbackReplayToken != engine.currentAttemptToken {
+                feedbackReplayToken = engine.currentAttemptToken
+                feedbackReplaySlow = true
+            }
+            feedbackRecording = recognizer?.latestCompletedRecording
+        } else if next.phase != .feedback {
+            feedbackRecording = nil
+        }
         #if DEBUG
         if next.phase == .listening {
             resetSpeechDiagnosticIfNeeded(for: engine.currentAttemptToken)
@@ -321,6 +342,7 @@ final class PracticeViewModel: ObservableObject {
         debugLog("timer-cancelled reason=stop")
         timer?.cancel()
         stopCapture()
+        PracticeSpeech.stopFeedbackPlayback()
         recognitionStartGate.reset()
         captureState = .ready
         publish(engine.state)
@@ -340,7 +362,28 @@ final class PracticeViewModel: ObservableObject {
     }
 
     func said(_ text: String) { publish(engine.transcript(text, at: engine.state.roundRemaining)) }
-    func saidThis() { publish(engine.correctCurrentMiss()) }
+    func saidThis() {
+        PracticeSpeech.stopFeedbackPlayback()
+        publish(engine.correctCurrentMiss())
+    }
+    func nextFeedback() {
+        PracticeSpeech.stopFeedbackPlayback()
+        publish(engine.next())
+    }
+    func replayFeedback() {
+        guard let word = engine.state.word,
+              engine.state.feedback == .firstMiss || engine.state.feedback == .secondMiss else { return }
+        let slow = feedbackReplaySlow
+        feedbackReplaySlow.toggle()
+        PracticeSpeech.shared.playReadings(for: word, slow: slow)
+    }
+    func hearAttempt() {
+        guard let recording = feedbackRecording else { return }
+        PracticeSpeech.shared.playAttempt(recording)
+    }
+    var feedbackReplayLabel: String { feedbackReplaySlow ? "Replay slowly" : "Replay at normal speed" }
+    private var feedbackReplaySlow = true
+    private var feedbackReplayToken: UUID?
     func pauseForReport() {
         debugLog("timer-cancelled reason=report-pause")
         timer?.cancel()
@@ -365,6 +408,9 @@ final class PracticeViewModel: ObservableObject {
         recognizer.stop(token: token) { [weak self] in
             Task { @MainActor in
                 self?.activeRecognitionToken = nil
+                if self?.engine.state.phase == .feedback {
+                    self?.feedbackRecording = self?.recognizer?.latestCompletedRecording
+                }
                 completion()
             }
         }
