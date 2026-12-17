@@ -1,0 +1,23 @@
+services:
+  fujie-asr:
+    build:
+      context: .
+      dockerfile: tools/fujie_prototype/Dockerfile
+    ports:
+      - "${FUJIE_DOCKER_PORT:-8766}:8765"
+    environment:
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - type: bind
+        source: ${FUJIE_HF_HUB_DIR:?Set FUJIE_HF_HUB_DIR to the persistent Hugging Face Hub directory}
+        target: /models/huggingface/hub
+        read_only: true
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8765"
+      - "--threads"
+      - "${FUJIE_THREADS:-4}"
+      - "--model"
+      - "/models/huggingface/hub/${FUJIE_MODEL_REPO:-models--fujielab--icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond}/snapshots/${FUJIE_MODEL_SNAPSHOT:-90674f6e6d626fc8bad8f26ad01ccf74118f0c6f}"

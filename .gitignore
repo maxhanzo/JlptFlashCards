@@ -61,3 +61,10 @@ fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
 **/.DS_Store
+
+# Fujie local credentials, model caches, and Docker overrides
+.env
+*.env
+fujie-model-cache/
+model-cache/
+tools/fujie_prototype/weights/
