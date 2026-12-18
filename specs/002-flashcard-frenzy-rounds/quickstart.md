@@ -1,5 +1,45 @@
 # Spec 002 Validation Guide
 
+## Everyday Fujie Docker restart
+
+The detailed Fujie runbook is [tools/fujie_prototype/README.md](../../tools/fujie_prototype/README.md).
+Everyday operation starts from the repository root:
+
+```sh
+cd <REPO_ROOT>
+open -a Docker                 # only if Docker Desktop is not already running
+docker info                    # wait for a Server section
+export FUJIE_HF_HUB_DIR="<PERSISTENT_HUGGINGFACE_HUB_DIR>"
+export FUJIE_MODEL_REPO="models--fujielab--icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond"
+export FUJIE_MODEL_SNAPSHOT="<MODEL_SNAPSHOT_ID>"
+docker compose up -d fujie-asr
+docker compose ps
+docker compose logs --tail=40 fujie-asr
+```
+
+The verified Compose mapping is host port 8766 to container port 8765. Readiness is shown by
+`Up`, `Application startup complete`, and `Uvicorn running`; the service has no separate
+health route. Stop, start, and inspect logs with `docker compose stop fujie-asr`,
+`docker compose start fujie-asr`, and `docker compose logs -f fujie-asr`.
+
+For a physical iPhone on the same Wi-Fi, run `ipconfig getifaddr en0` and manually set the
+Xcode Run-scheme environment variables to `FUJIE_ASR_RECOGNIZER=fujie` and
+`FUJIE_ASR_URL=http://<MAC_LAN_IP>:8766/recognize`. The phone sends a completed WAV, receives
+`result.kana`, normalizes and grades it locally, and never sends the expected answer.
+
+## First-time Fujie setup
+
+Use the locally authenticated Hugging Face account to populate a persistent host Hub directory,
+then set `FUJIE_HF_HUB_DIR` to its parent (including `blobs`), not only the model repository
+directory. Build once with `docker compose build fujie-asr`; weights are mounted read-only and
+are not copied into the image. Keep credentials and weights out of git. The exact model ID and
+snapshot, project-relative source, legacy native fallback, and the verified native/Docker WAV
+comparison are recorded in the [Fujie runbook](../../tools/fujie_prototype/README.md).
+
+The old native Mac setup used `<TEMP_FUJIE_ROOT>/venv312`; the verified temporary root was
+`/private/tmp/fujie-asr`. The earlier `/private/tmp/fujie-asr.bDLcho` path is stale. Compose
+does not depend on `/private/tmp`.
+
 ## Automated validation
 
 1. Build the affected Xcode targets and JLPTCore package with `BuildProject`; preserve the
@@ -57,10 +97,11 @@
 
 ## Physical iPhone check
 
-For the DEBUG prototype, start the Mac service from the repository root with the Fujie virtualenv,
-then launch the DEBUG app with `FUJIE_ASR_RECOGNIZER=fujie` and `FUJIE_ASR_URL` set to the Mac's
-LAN address. The phone sends one completed attempt at a time; do not run a second microphone
-owner. The expected card reading remains on the phone.
+For the DEBUG prototype, use the Docker restart instructions above (or the legacy native fallback
+in the [Fujie runbook](../../tools/fujie_prototype/README.md)), then launch the DEBUG app with
+`FUJIE_ASR_RECOGNIZER=fujie` and `FUJIE_ASR_URL` set to the Mac's LAN address. The phone sends
+one completed attempt at a time; do not run a second microphone owner. The expected card reading
+remains on the phone.
 
 Use familiar saved N1 words in a quiet room. Confirm the initial English card appears after
 loading with no recording and idle clocks. Tap the microphone once and verify it starts the

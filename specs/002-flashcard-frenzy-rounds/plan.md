@@ -68,6 +68,28 @@ The phone sends each completed WAV to the local-network service and grades the r
 does not send expected readings to the server. The source ZIP, Hugging Face credentials, and
 weights are excluded from git. Native model conversion is deferred.
 
+### Fujie Docker deployment — 2026-12-17
+
+The reproducible deployment is a Docker Compose service built from the project-relative
+`tools/fujie_prototype/fujielab-asr-main` source. Inference runs on the Mac inside a CPU
+container using `Speech2TextCascadeOffline.from_pretrained(...)`. The host's persistent
+Hugging Face Hub parent directory is mounted read-only at `/models/huggingface/hub`; model
+weights and credentials are not copied into the image. Compose publishes container port 8765 as
+host port 8766, leaving the legacy native service on 8765 available for comparison.
+
+The iPhone owns microphone capture and sends one completed WAV attempt to `POST /recognize`.
+The service returns Fujie `result.kana`, normalized hiragana, and measured service latency; it
+does not receive the card's expected answer. The phone pairs the response with its card/attempt,
+normalizes kana, and performs all grading locally. The exact command, host-cache variables,
+Docker Desktop startup, LAN address lookup, and Xcode scheme configuration are in the
+[Fujie runbook](../../tools/fujie_prototype/README.md).
+
+An optional private Cloudflare deployment is prepared in
+[cloudflare/fujie-asr](../../cloudflare/fujie-asr/README.md). It uses the same Dockerfile and
+build context, downloads the pinned model revision at container startup using a runtime secret,
+protects the Worker with a bearer token, and routes all authenticated requests to one named
+Durable Object Container instance. Local Compose remains the comparison path.
+
 Matching and feedback decisions are documented in [research.md](research.md): semicolon and
 Japanese-comma alternatives, parenthetical annotations, edge placeholders, long-vowel expansion,
 and bundled correct/yellow/red audio are implemented. Words are shuffled within history-priority

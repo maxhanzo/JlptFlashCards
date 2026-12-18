@@ -1,58 +1,108 @@
 # Fujie Lab DEBUG prototype
 
-This directory is intentionally outside the app target. It contains the Mac-side
-prototype service and the recorded-file evaluation harness. Do not put Hugging
-Face tokens or downloaded model files here.
+This directory contains the Mac-side prototype service and recorded-file harness. It is outside
+the app target. Do not put Hugging Face tokens, credentials, or downloaded model files here or in git.
+
+The optional private Cloudflare deployment is documented in
+[cloudflare/fujie-asr/README.md](../../cloudflare/fujie-asr/README.md). It uses this same
+Dockerfile and keeps the local Compose service available for comparison.
+
+## Everyday Docker Compose operation
+
+Run these commands from the repository root (`<REPO_ROOT>`). Docker Desktop must be running. If
+it is not, the manual recovery step is `open -a Docker`; wait until `docker info` shows a
+`Server` section before starting Compose.
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/pip install -e /private/tmp/fujie-asr/fujielab-asr-main[cascade] fastapi uvicorn
-hf auth login
-.venv/bin/python Tools/fujie_prototype/recognize_recordings.py \
-  --recording あき=/Users/maxueda/Downloads/AKI.wav
-.venv/bin/python Tools/fujie_prototype/server.py --host 0.0.0.0 --port 8765
-```
-
-The server receives one WAV utterance per request and returns the model's
-`result.kana`. The phone app keeps the expected card answer locally and sends
-only completed utterances; the Mac never receives the expected answer.
-
-Set `FUJIE_ASR_URL` in the DEBUG app environment to the Mac's LAN URL, for
-example `http://192.168.1.10:8765/recognize`, and set the recognizer selector to
-`fujie` with `FUJIE_ASR_RECOGNIZER=fujie`.
-
-## Reproducible Docker Compose service
-
-The repository includes a project-relative Fujie source copy at
-`tools/fujie_prototype/fujielab-asr-main`. The model remains outside git and is
-mounted read-only from the persistent Hugging Face cache. The temporary
-`/private/tmp/fujie-asr` path used for the Mac virtualenv is not required.
-
-The current Mac cache can be used directly:
-
-```sh
-export FUJIE_HF_HUB_DIR="$HOME/.cache/huggingface/hub"
+cd <REPO_ROOT>
+open -a Docker                         # only when Docker Desktop is not already running
+docker info
+export FUJIE_HF_HUB_DIR="<PERSISTENT_HUGGINGFACE_HUB_DIR>"
 export FUJIE_MODEL_REPO="models--fujielab--icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond"
-export FUJIE_MODEL_SNAPSHOT="90674f6e6d626fc8bad8f26ad01ccf74118f0c6f"
-docker compose build fujie-asr
+export FUJIE_MODEL_SNAPSHOT="<MODEL_SNAPSHOT_ID>"
 docker compose up -d fujie-asr
+docker compose ps
+docker compose logs --tail=40 fujie-asr
 ```
 
-The container uses port `8766` so the existing Mac service on `8765` remains
-available. Stop and restart it with:
+The service listens on container port 8765 and is published on host port 8766. Readiness is
+`Up` in `docker compose ps`, followed by `Application startup complete` and
+`Uvicorn running` in the logs. There is no separate `/health` route; the API route is
+`/recognize`.
+
+For an iPhone on the same Wi-Fi, run `ipconfig getifaddr en0` and use its result as
+`<MAC_LAN_IP>`. Manually update Product → Scheme → Edit Scheme → Run → Arguments → Environment
+Variables in Xcode:
+
+```text
+FUJIE_ASR_RECOGNIZER=fujie
+FUJIE_ASR_URL=http://<MAC_LAN_IP>:8766/recognize
+```
+
+The phone sends one completed WAV attempt; the service returns Fujie `result.kana` plus
+normalized hiragana and latency, and the phone keeps expected readings and grades locally.
 
 ```sh
+docker compose logs -f fujie-asr
 docker compose stop fujie-asr
 docker compose start fujie-asr
 ```
 
-For iPhone testing, set `FUJIE_ASR_URL` to the Mac's LAN address:
-`http://<mac-lan-ip>:8766/recognize`. The current non-Docker command is run
-from the repository root:
+The normal restart command is `docker compose up -d fujie-asr`; it does not rebuild the image.
+
+## First-time Docker setup
+
+The image uses the project-relative source copy at `tools/fujie_prototype/fujielab-asr-main`.
+The model is not copied into the image. Use the locally authenticated Hugging Face account to
+obtain the gated files on the host, then set `FUJIE_HF_HUB_DIR` to the parent Hub directory,
+not only the model directory: snapshot symlinks require the parent `blobs` directory too.
+Mounting is read-only through `compose.yaml`; credentials and weights stay outside git and the image.
 
 ```sh
-/private/tmp/fujie-asr/venv312/bin/python \
+cd <REPO_ROOT>
+hf auth login
+# Download or verify the authorized model with the existing Fujie tooling.
+export FUJIE_HF_HUB_DIR="<PERSISTENT_HUGGINGFACE_HUB_DIR>"
+export FUJIE_MODEL_REPO="models--fujielab--icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond"
+export FUJIE_MODEL_SNAPSHOT="<MODEL_SNAPSHOT_ID>"
+docker compose build fujie-asr
+docker compose up -d fujie-asr
+```
+
+The verified model ID is
+`fujielab/icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond`.
+The verified snapshot was `90674f6e6d626fc8bad8f26ad01ccf74118f0c6f`; use the snapshot present
+in the persistent cache on another machine.
+
+Test the local API with an existing WAV:
+
+```sh
+curl --fail --silent --show-error \
+  -H 'Content-Type: audio/wav' \
+  --data-binary @<WAV_PATH> \
+  http://127.0.0.1:8766/recognize
+```
+
+## Legacy native Mac fallback
+
+The current manual native setup uses a temporary path and is not required by Compose:
+
+```sh
+<TEMP_FUJIE_ROOT>/venv312/bin/python \
   tools/fujie_prototype/server.py \
   --host 0.0.0.0 \
   --port 8765
 ```
+
+In the tested setup `<TEMP_FUJIE_ROOT>` was `/private/tmp/fujie-asr`. The earlier
+`/private/tmp/fujie-asr.bDLcho` path is stale and no longer exists. Compose has no dependency
+on either temporary path.
+
+## Verified setup record
+
+The native service and Docker service were run from `<REPO_ROOT>`. Docker was built, started,
+stopped, started again, and queried after restart. The same `AKI.wav` returned
+`kana: "ウ アキ"` and `hiragana: "うあき"` from both services. Measured warm HTTP time was
+approximately 0.124 s native and 0.606 s in Docker; model-reported time was approximately
+0.102 s native and 0.582 s in Docker. These are Mac-local measurements, not Linux-PC or
+physical-iPhone Docker measurements.

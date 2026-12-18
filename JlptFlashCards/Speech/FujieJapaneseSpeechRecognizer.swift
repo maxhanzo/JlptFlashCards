@@ -27,6 +27,10 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         return url
     }
 
+    private var endpointToken: String? {
+        ProcessInfo.processInfo.environment["FUJIE_ASR_TOKEN"]
+    }
+
     var isReady: Bool { endpoint != nil }
 
     func clearLatestCompletedRecording() {
@@ -157,6 +161,9 @@ final class FujieJapaneseSpeechRecognizer: NSObject, JapaneseSpeechRecognizer {
         request.httpMethod = "POST"
         request.timeoutInterval = 5
         request.setValue("audio/wav", forHTTPHeaderField: "Content-Type")
+        if let endpointToken, !endpointToken.isEmpty {
+            request.setValue("Bearer \(endpointToken)", forHTTPHeaderField: "Authorization")
+        }
         request.httpBody = wav
         URLSession.shared.dataTask(with: request) { data, response, error in
             guard error == nil,

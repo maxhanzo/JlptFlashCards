@@ -17,3 +17,6 @@ tools/fujie_prototype/fujielab-asr-main/*.egg-info
 *.safetensors
 model-cache
 models
+fujie-model-cache
+**/huggingface
+**/snapshots

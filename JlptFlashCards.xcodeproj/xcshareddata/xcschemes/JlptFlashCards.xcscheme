@@ -79,7 +79,12 @@
          </EnvironmentVariable>
          <EnvironmentVariable
             key = "FUJIE_ASR_URL"
-            value = "http://192.168.15.8:8766/recognize"
+            value = "https://fujie-asr-research.max-ueda.workers.dev/recognize"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "FUJIE_ASR_TOKEN"
+            value = "35feff3baa0c0773f09303c255c7247f6ad3762abffd3efe0033f82fbbbd4e1a"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>

@@ -360,3 +360,17 @@ recorded-file report remain open.
   verify the current build and active test plan (29 passing tests).
 - [ ] T088 [US2] Run the three physical-iPhone playback checks: timeout after あき on あく, latest
   clip after あき then あけ, and a silent following card with disabled “No attempt recorded.”
+
+### Fujie Docker deployment documentation and verification — 2026-12-17
+
+- [X] T089 Document the reproducible Docker Compose service, project-relative Fujie source,
+  read-only persistent Hugging Face Hub mount, ports, startup/readiness/log/stop commands,
+  Docker Desktop recovery, LAN address lookup, and manual Xcode scheme configuration. Keep
+  credentials, weights, and machine-specific paths out of examples.
+- [X] T090 Build and restart the Compose service, compare the same `AKI.wav` with the native
+  service, and record the matching kana plus warm response timings. Confirm the API route is
+  `POST /recognize` and that Compose has no hidden dependency on `/private/tmp`.
+- [X] T091 Verify the documented container setup on the physical iPhone using the Docker port;
+  stop the competing native Python service and confirm Docker Desktop activity during speech.
+  The user observed the `jlptflashcards` container exceeding 100% CPU during recognition.
+  Formal latency measurement and Linux-PC portability remain open.

@@ -1,0 +1,45 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "fujie-asr-research",
+  "main": "src/index.ts",
+  "upload_source_maps": true,
+  "compatibility_date": "2026-12-17",
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "FUJIE_MODEL_ID": "fujielab/icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond",
+    "FUJIE_MODEL_REVISION": "90674f6e6d626fc8bad8f26ad01ccf74118f0c6f"
+  },
+  "containers": [
+    {
+      "class_name": "FujieAsrContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "image": "registry.cloudflare.com/8d2db7d59e87439abf8b2846ceeebe1d/fujie-asr-cloudflare@sha256:84398c7487cdc72a7d8c18216ff1c554f2de41be6ab1418b273d42302978305a"
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "FUJIE_CONTAINER",
+        "class_name": "FujieAsrContainer"
+      }
+    ]
+  },
+  "exports": {
+    "FujieAsrContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "secrets": {
+    "required": [
+      "FUJIE_HF_TOKEN",
+      "FUJIE_EDGE_TOKEN"
+    ]
+  }
+}

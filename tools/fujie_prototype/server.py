@@ -2,6 +2,7 @@
 """LAN-only DEBUG service for one completed utterance per HTTP request."""
 import argparse
 import io
+import os
 import time
 
 import numpy as np
@@ -34,18 +35,37 @@ async def recognize(request: Request):
     return {"kana": kana, "hiragana": normalize_hiragana(kana), "latencySeconds": time.perf_counter() - started}
 
 
+@app.get("/health")
+async def health():
+    if recognizer is None:
+        return JSONResponse({"status": "loading"}, status_code=503)
+    return {"status": "ready"}
+
+
 def main():
     global recognizer
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--threads", type=int, default=4)
-    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--model", default=os.environ.get("FUJIE_MODEL_ID", MODEL))
+    parser.add_argument("--revision", default=os.environ.get("FUJIE_MODEL_REVISION"))
+    parser.add_argument("--cache-dir", default=os.environ.get("FUJIE_MODEL_CACHE", "/models/huggingface/hub"))
     args = parser.parse_args()
     import torch
     from fujielab.asr.icefall_ext import Speech2TextCascadeOffline
+    from huggingface_hub import snapshot_download
+
     torch.set_num_threads(args.threads)
-    recognizer = Speech2TextCascadeOffline.from_pretrained(args.model, num_threads=args.threads)
+    model_dir = args.model
+    if not os.path.isdir(model_dir):
+        model_dir = snapshot_download(
+            args.model,
+            revision=args.revision,
+            token=os.environ.get("HF_TOKEN"),
+            cache_dir=args.cache_dir,
+        )
+    recognizer = Speech2TextCascadeOffline.from_pretrained(model_dir, num_threads=args.threads)
     import uvicorn
     uvicorn.run(app, host=args.host, port=args.port)
 

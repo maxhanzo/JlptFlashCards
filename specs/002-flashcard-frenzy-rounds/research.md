@@ -165,6 +165,39 @@ The regression test is
 and the active Xcode test plan passed 29/29. The three physical-iPhone playback checks were not
 completed because Xcode reported that the available device-interaction destination is unsupported.
 
+### 2026-12-17 — Fujie Docker deployment
+
+The exact model used was
+`fujielab/icefall_asr_csj_cejc_reazon_large_phn_writ_comp_ev_cascade_zipformer_offline_writaux_proncond`,
+snapshot `90674f6e6d626fc8bad8f26ad01ccf74118f0c6f`. The project-relative Fujie source is
+`tools/fujie_prototype/fujielab-asr-main`. The native Mac environment that was actually used
+was Python 3.12 under a temporary `/private/tmp/fujie-asr` path; that path is a legacy fallback,
+not a Compose dependency. An earlier `/private/tmp/fujie-asr.bDLcho` path was stale.
+
+Docker Desktop was started manually with `open -a Docker` and verified with `docker info`.
+The tested host was Apple Silicon Docker Desktop LinuxKit, aarch64, 16 CPUs, and approximately
+7.747 GiB available memory. The model cache was mounted as the persistent Hugging Face Hub
+parent read-only, because snapshot links refer to the shared `blobs` directory. The first
+attempt to install the full optional Fujie extras pulled an unnecessary `pyworld` build and
+failed without a compiler; the image was then made reproducible with the direct runtime
+dependencies required by this service.
+
+I built the image, started it on host port 8766, stopped it, started it again, and sent the same
+`AKI.wav` through both the native service on 8765 and the container. Both returned
+`kana: "ウ アキ"` and normalized hiragana `うあき`. Measured warm HTTP/model times were about
+0.124/0.102 seconds native and 0.606/0.582 seconds in Docker. These timings were run locally on
+the Mac, not on a Linux PC or through the physical iPhone.
+
+The user manually obtained the LAN address with `ipconfig getifaddr en0` and manually updated
+the Xcode Run scheme with `FUJIE_ASR_RECOGNIZER=fujie` and
+`FUJIE_ASR_URL=http://<MAC_LAN_IP>:8766/recognize`. The user subsequently verified the
+Docker-backed physical-iPhone path after stopping the native Python service and checking Docker
+Desktop activity. Each spoken attempt reached the Compose container; Docker Desktop showed the
+`jlptflashcards` container CPU rising above 100% during recognition. This is consistent with
+multi-core CPU accounting and confirms active container inference, but no formal iPhone latency
+measurement was recorded. Linux-PC portability remains unverified. Detailed commands are centralized in
+[`tools/fujie_prototype/README.md`](../../tools/fujie_prototype/README.md).
+
 ## Product tuning after device testing
 
 The 2-second transcript grace, 1-second visual feedback default, matching breadth, and
